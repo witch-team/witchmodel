@@ -22,6 +22,9 @@ authors:
   given-names: "Pietro"
   orcid: https://orcid.org/0000-0003-2487-1671
   affiliation: ["Fondazione Centro Euro-Mediterraneo sui Cambiamenti Climatici", "RFF-CMCC European Institute on Economics and the Environment"]
+- family-names: "Andrini"
+  given-names: "Dario"
+  orcid: https://orcid.org/0009-0001-2906-381X
 - family-names: "Azuero-Pedraza"
   given-names: "Cindy"
   orcid: https://orcid.org/0000-0002-2964-8340
@@ -35,6 +38,9 @@ authors:
 - family-names: "Carrara"
   given-names: "Samuel"
   orcid: https://orcid.org/0000-0003-4050-8012
+- family-names: "Chanda"
+  given-names: "Debmallya"
+  orcid: https://orcid.org/0000-0003-3067-739X
 - family-names: "Chiani"
   given-names: "Leonardo"
   orcid: https://orcid.org/0009-0007-2491-6290
@@ -49,6 +55,14 @@ authors:
   orcid: https://orcid.org/0000-0001-7134-2540
 - family-names: "De Maere D'Aertrycke"
   given-names: "Gauthier"
+- family-names: "Gambarini"
+  given-names: "Marco"
+  orcid: https://orcid.org/0000-0001-9562-1456
+  affiliation: ["Fondazione Centro Euro-Mediterraneo sui Cambiamenti Climatici", "RFF-CMCC European Institute on Economics and the Environment"]
+- family-names: "Magalar Martins de Souza"
+  given-names: "Leticia"
+  orcid: https://orcid.org/0000-0001-5401-0763
+  affiliation: ["Fondazione Centro Euro-Mediterraneo sui Cambiamenti Climatici", "RFF-CMCC European Institute on Economics and the Environment"]
 - family-names: "Marangoni"
   given-names: "Giacomo"
   orcid: https://orcid.org/0000-0003-3994-380X
