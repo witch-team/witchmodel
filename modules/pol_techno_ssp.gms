@@ -1,4 +1,5 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/pol_techno_ssp.gms
 * Technology development scenarios
 *-------------------------------------------------------------------------------
 
@@ -96,37 +97,37 @@ cwaste_reg('rho',non_oecd) = 1.6;
 );
 
 if(tech_scen('CCS') = low,
-mcost_inv0(jlccs,n) = mcost_inv0(jlccs,n) * ccs_inv_var(jlccs,'high');
+mcost_inv0(jlccs,t,n) = mcost_inv0(jlccs,t,n) * ccs_inv_var(jlccs,'high');
 ccs_stor_cost(ccs_stor,n) = ccs_stor_cost_estim(ccs_stor,'high');
 );
 
 if(tech_scen('CCS') = high,
-mcost_inv0(jlccs,n) = mcost_inv0(jlccs,n)*ccs_inv_var(jlccs,'low');
+mcost_inv0(jlccs,t,n) = mcost_inv0(jlccs,t,n)*ccs_inv_var(jlccs,'low');
 ccs_stor_cost(ccs_stor,n)=ccs_stor_cost_estim(ccs_stor,'low');
 );
 
 if(tech_scen('CCS') = high_non_oecd,
-mcost_inv0(jlccs,non_oecd) = mcost_inv0(jlccs,non_oecd)*ccs_inv_var(jlccs,'low');
+mcost_inv0(jlccs,t,non_oecd) = mcost_inv0(jlccs,t,non_oecd)*ccs_inv_var(jlccs,'low');
 ccs_stor_cost(ccs_stor,non_oecd)=ccs_stor_cost_estim(ccs_stor,'low');
 );
 
 $elseif %phase%=='before_nashloop'
 
 if(tech_scen('nuclear')= low,
-MCOST_INV.fx('elnuclear_new',t,n)$((not tfix(t)) and (year(t) ge 2015)) = mcost_inv0('elnuclear_new',n)*(1+tech_cost_var)**(tlen(t)*(tperiod(t)-2));
+MCOST_INV.fx('elnuclear_new',t,n)$((not tfix(t)) and (year(t) ge 2015)) = mcost_inv0('elnuclear_new',t,n)*(1+tech_cost_var)**(tlen(t)*(tperiod(t)-2));
 );
 
 if(tech_scen('nuclear')= high_oecd,
-MCOST_INV.fx('elnuclear_new',t,oecd)$((not tfix(t)) and (year(t) ge 2015)) = mcost_inv0('elnuclear_new',oecd)*(1-tech_cost_var)**(tlen(t)*(tperiod(t)-2));
+MCOST_INV.fx('elnuclear_new',t,oecd)$((not tfix(t)) and (year(t) ge 2015)) = mcost_inv0('elnuclear_new',t,oecd)*(1-tech_cost_var)**(tlen(t)*(tperiod(t)-2));
 );
 
 if(tech_scen('nuclear')= high_non_oecd,
-MCOST_INV.fx('elnuclear_new',t,non_oecd)$((not tfix(t)) and (year(t) ge 2015)) = mcost_inv0('elnuclear_new',non_oecd)*(1-tech_cost_var)**(tlen(t)*(tperiod(t)-2));
+MCOST_INV.fx('elnuclear_new',t,non_oecd)$((not tfix(t)) and (year(t) ge 2015)) = mcost_inv0('elnuclear_new',t,non_oecd)*(1-tech_cost_var)**(tlen(t)*(tperiod(t)-2));
 );
 
 * Additional SSP specificities
-* For SSP5, disable nelback
-$if %baseline%=='ssp5' I_RD.fx('nelback',t,n)$(not tfix(t)) = I_RD.lo('nelback',t,n);
+* For SSP5, disable neladvbio
+$if %baseline%=='ssp5' I_RD.fx('neladvbio',t,n)$(not tfix(t)) = I_RD.lo('neladvbio',t,n);
 
 * For SSP5, disable Energy RnD
 $if %baseline%=='ssp5' I_RD.fx('en',t,n)$(not tfix(t)) = EPS;

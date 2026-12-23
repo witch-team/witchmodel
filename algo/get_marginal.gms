@@ -1,6 +1,7 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - algo/get_marginal.gms
 * Extract the marginal value from equation
-* Usage: 
+* Usage:
 * $batinclude get_marginal eq_name set_dep (regional|coalitional) coalitions_list
 *-------------------------------------------------------------------------------
 

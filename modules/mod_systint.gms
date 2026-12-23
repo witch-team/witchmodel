@@ -1,4 +1,5 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/mod_systint.gms
 * System Integration:
 * - Capacity constraint
 * - Flexibility constraint
@@ -20,12 +21,12 @@ set jintren(j) / /;   # also used in the grid part
 
 * Capacity constraint
 set jel_firm(jel) 'Firm, non intermittent technologies' /
-    elpc_new, elpc_old, elpc_late elcigcc, elpc_ccs, elpc_oxy, eloil_new, eloil_old, elgastr_new,
+    elpc_new, elpc_old, elcigcc, elpc_ccs, elpc_oxy, eloil_new, eloil_old, elgastr_new,
     elgastr_old, elgasccs, elhydro_new, elhydro_old /;
 
 * Grid
 set jel_stdgrid(jel) 'Technologies requiring standard grid infrastructure (i.e. no W&S)' /
-    elpc_new, elpc_old, elpc_late elcigcc, elpc_ccs, elpc_oxy, eloil_new, eloil_old, elgastr_new,
+    elpc_new, elpc_old, elcigcc, elpc_ccs, elpc_oxy, eloil_new, eloil_old, elgastr_new,
     elgastr_old, elgasccs, elhydro_new, elhydro_old /;
 
 set share_coeff / mult, exp /;
@@ -56,7 +57,7 @@ elpb_old           0.3
 elbigcc            0.3
 elpc_old           0.15
 elpc_new           0.15
-elpc_late          0.15
+
 elcigcc            0.15
 elpc_ccs           0.15
 elpc_oxy           0.15
@@ -70,6 +71,8 @@ elwindon          -0.08
 elwindoff         -0.08
 load              -0.1
 /;
+flex_coeff(j_stor)$(map_stor_curt(j_stor,'seasonal')) = 1; # Source: Mercury project
+flex_coeff(j_stor)$(map_stor_curt(j_stor,'short-term')) = 1;
 
 scalar storage_eff;
 $if %capacity_constraint%=='low'  storage_eff = 0.85;
@@ -104,6 +107,11 @@ elpv.far        0.2
 elcsp.far       0.2
 /;
 
+parameter cap_coeff_stor(jreal_stor) 'Capacity coefficients of storage technologies';
+* PHES and A-CAES more used to cover the peak load
+cap_coeff_stor(jreal_stor) = 1;
+cap_coeff_stor("str_lib") = 0.8;
+
 * Capacity growth constraint
 
 $gdxin '%datapath%data_mod_systint'
@@ -114,25 +122,27 @@ $gdxin
 
 parameter mkt_growth_rate(jinv,t,n) 'Annual growth rate of power technologies capacity for the capacity growth constraint';
 
-* elwindon
-mkt_growth_rate('elwindon',t,n)$(year(t) ge 2020) = 0.12;
-mkt_growth_rate('elwindoff',t,n)$(year(t) ge 2020) = 0.15;
-
 * elnuclear
-mkt_growth_rate('elnuclear_new',t,n) = 0.1;
+mkt_growth_rate('elnuclear_new',t,n)$(year(t) ge 2020) = 0.1;
 
 * elsolar
-mkt_growth_rate('elpv',t,n)$(year(t) ge 2020) = 0.2;
-mkt_growth_rate('elcsp',t,n)                  = 0.2;
+*mkt_growth_rate('elpv',t,n)$(year(t) ge 2020) = 0.3;
+*mkt_growth_rate('elcsp',t,n) = 0.3;
 
 * elcss
 mkt_growth_rate(jinv,t,n)$(xiny(jinv,jccs) and xiny(jinv,jel)) = 0.075;
+
+* Hydrogen production technology
+mkt_growth_rate('pem',t,n)     = 0.15;
+mkt_growth_rate('soec',t,n)    = 0.15;
+mkt_growth_rate('sgr',t,n)     = 0.15;
+mkt_growth_rate('sgr_ccs',t,n) = 0.15;
 
 * No constraint before 2010, for CCS before 2005
 mkt_growth_rate(jinv,t,n)$(year(t) le 2010 ) = 0;
 mkt_growth_rate(jinv,t,n)$(xiny(jinv,jccs) and xiny(jinv,jel) and year(t) ge 2010 and year(t) le 2030) = 0.02;
 
-* Relax the constraint after 2100
+* Relax the constraints after 2100
 mkt_growth_rate(jinv,t,n)$(year(t) gt 2100)  = 0;
 
 *-------------------------------------------------------------------------------
@@ -163,6 +173,7 @@ eqk_en_grid_%clt%
 eqk_en_grid_to_k_en_%clt%
 eqfirm_capacity_%clt%
 eqcap_growth_%clt%
+eqcap_growth_nuclear_%clt%
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='eqs'
@@ -175,29 +186,31 @@ eqq_elintren_%clt%(t,n)$(mapn_th('%clt%'))..
     Q('ces_elintren',t,n) =e= ces3('elintren', 'elwind', Q('ces_elwind',t,n), 'elpv', Q('ces_elpv',t,n), 'elcsp', Q('ces_elcsp',t,n));
 
 * Capacity constraint
-
+* capacity required to meet the peak load as a multiple of the annual average load
 $ifthen.x %capacity_constraint%=='low'
-eqfirm_capacity_%clt%(t,n)$(mapn('%clt%') and (not tfix(t)) and year(t) gt 2005)..
-                 sum(jel_firm, K_EN(jel_firm,t,n))
-                 + (sum((wind_dist,wind_class),K_EN_WINDON(wind_dist,wind_class,t,n) * cap_factor(wind_class)) + 
+eqfirm_capacity_%clt%(t,n)$(mapn('%clt%') and (not tfix(t)) and tproj(t))..
+                 sum(jel_firm, K_EN(jel_firm,t,n)) +
+                 sum(jreal_stor, K_EN(jreal_stor,t,n) * cap_coeff_stor(jreal_stor)) +
+                 (sum((wind_dist,wind_class),K_EN_WINDON(wind_dist,wind_class,t,n) * cap_factor(wind_class)) + 
                     sum((wind_dist,wind_depth,wind_class),K_EN_WINDOFF(wind_dist,wind_depth,wind_class,t,n) * cap_factor(wind_class))) *
-                        cv_coeff * exp(cv_exp * Q_EN('elwind',t,n) / Q_EN.l('el',t,n))
-                 + sum((solar_dist,solar_class),K_EN_PV(solar_dist,solar_class,t,n) * solar_mu(solar_class,'elpv') / yearly_hours) * 
+                        cv_coeff * exp(cv_exp * Q_EN('elwind',t,n) / Q_EN.l('el',t,n)) +
+                 sum((solar_dist,solar_class),K_EN_PV(solar_dist,solar_class,t,n) * solar_mu(solar_class,'elpv') / yearly_hours) * 
                         cv_coeff * exp(cv_exp * Q_EN('elpv',t,n) / Q_EN.l('el',t,n))
                  =g= firm_coeff(n) * (Q_EN('el',t,n) -
-                     sum(ices_el, QEL_OUT('edv',ices_el,t,n)) -
-                     sum(ices_el, QEL_OUT('edvfr',ices_el,t,n))
+                     sum(ices_el, QEL_OUT('edv_old',ices_el,t,n) + QEL_OUT('edv_new',ices_el,t,n)
+                                + QEL_OUT('edv_stfr_old',ices_el,t,n) + QEL_OUT('edv_stfr_new',ices_el,t,n))
                                      ) / yearly_hours
 ;
 $elseif.x %capacity_constraint%=='high'
-eqfirm_capacity_%clt%(t,n)$(mapn('%clt%') and (not tfix(t)) and year(t) gt 2005)..
+eqfirm_capacity_%clt%(t,n)$(mapn('%clt%') and (not tfix(t)) and tproj(t))..
                  sum(jel_firm, K_EN(jel_firm,t,n)) +
+                 sum(jreal_stor, K_EN(jreal_stor,t,n) * cap_coeff_stor(jreal_stor)) +
                      K_EN('elwindon',t,n) +
                      K_EN('elwindoff',t,n) + 
                      K_EN('elpv',t,n)
                  =g= firm_coeff(n) * (Q_EN('el',t,n) -
-                     sum(ices_el, QEL_OUT('edv',ices_el,t,n)) -
-                     sum(ices_el, QEL_OUT('edvfr',ices_el,t,n))
+                     sum(ices_el, QEL_OUT('edv_old',ices_el,t,n) + QEL_OUT('edv_new',ices_el,t,n)
+                                + QEL_OUT('edv_stfr_old',ices_el,t,n) + QEL_OUT('edv_stfr_new',ices_el,t,n))
                                      ) / yearly_hours
 ;
 $else.x
@@ -205,12 +218,15 @@ $stop no capacity constraint! [capacity_constraint=='%capacity_constraint%' unsu
 $endif.x
 
 * Flexibility constraint
+* flexibility coefficient of load represents the flexible fraction of total generation that 
+* must be supplied to meet fluctuations and uncertainty in demand
 eqflex_%clt%(t,n)$(mapn_th('%clt%'))..
         Q_EL_FLEX(t,n) =e= sum(jel,Q_EN(jel,t,n) * flex_coeff(jel)) + 
+                           sum(jel_stor, K_EN(jel_stor,t,n) * mu(jel_stor,t,n) * flex_coeff(jel_stor)) +
                            ( Q_EN('el',t,n) -
-                           sum(ices_el,QEL_OUT('edv',ices_el,t,n)) -
-                           sum(ices_el,QEL_OUT('edvfr',ices_el,t,n))
-                           ) * flex_coeff('load') 
+                     sum(ices_el, QEL_OUT('edv_old',ices_el,t,n) + QEL_OUT('edv_new',ices_el,t,n)
+                                + QEL_OUT('edv_stfr_old',ices_el,t,n) + QEL_OUT('edv_stfr_new',ices_el,t,n))
+                           ) * flex_coeff('load')
 ;
 
 * Grid
@@ -234,9 +250,14 @@ eqk_en_grid_to_k_en_%clt%(t,n)$(mapn_th('%clt%'))..
 ** CSP accounts for itself without markups because the mark up here is related to the need for integration of VREs, but it is not a VRE...
 
 * Capacity growth constraint
-eqcap_growth_%clt%(jinv,t,tp1,tp2,n)$(mapn_th2('%clt%') and mkt_growth_rate(jinv,tp1,n))..
+eqcap_growth_%clt%(jinv,t,tp1,tp2,n)$(mapn_th2('%clt%') and mkt_growth_rate(jinv,tp1,n) and not sameas(jinv, 'elnuclear_new'))..
                     I_EN(jinv,tp1,n) / MCOST_INV(jinv,tp1,n) =l= (I_EN(jinv,t,n) / MCOST_INV(jinv,t,n)) *
-                    (1 + mkt_growth_rate(jinv,tp1,n))**tlen(t) + tlen(t) * el_free_cap(n) / 1e3;
+                    (1 + mkt_growth_rate(jinv,tp1,n))**tlen(t) + tlen(t) * el_free_cap(n) * 1e-3; # free 200 MW per year per region
+
+* for nuclear, account for invest in _old capacities
+eqcap_growth_nuclear_%clt%(t,tp1,n)$(mapn_th1('%clt%'))..
+                    I_EN('elnuclear_new',tp1,n) / MCOST_INV('elnuclear_new',tp1,n) =l= (I_EN('elnuclear_new',t,n) / MCOST_INV('elnuclear_new',t,n) + I_EN('elnuclear_old',t,n) / MCOST_INV('elnuclear_old',t,n)) *
+                    (1 + mkt_growth_rate('elnuclear_new',tp1,n))**tlen(t) + tlen(t) * el_free_cap(n) * 1e-3; # free 200 MW per year per region
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='fix_variables'
@@ -271,7 +292,7 @@ loop((jinv,n,t,tp1,tp2)$(mkt_growth_rate(jinv,tp2,n) and
 $elseif %phase%=='dynamic_calibration'
 
 * Capacity constraint coefficient
-firm_coeff(n) = min(sum(jel, valuein(2005,K_EN.l(jel,tt,n))) / (valuein(2005,Q_EN.l('el',tt,n)) / yearly_hours),peak_load_fraction);
+firm_coeff(n) = min(sum(jel, valuein(2005,K_EN.l(jel,tt,n))) / (valuein(2005,Q_EN.l('el',tt,n)) / yearly_hours), peak_load_fraction);
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='tfpgdx_items'

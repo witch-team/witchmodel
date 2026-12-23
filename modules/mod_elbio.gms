@@ -1,10 +1,11 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/mod_elbio.gms
 * Bioenergy power plant
 *-------------------------------------------------------------------------------
 
 $ifthen %phase%=='sets'
 
-set fuel / wbio 'solid biomass for biomass plant' /;
+set fuel / biomass 'solid and liquid biomass'/;
 
 set j 'Energy Technology Sectors' /
     elpb
@@ -53,10 +54,20 @@ set jel_ren(jel) 'Renewable power generation technologies' /
 /;
 
 set map_j(j,jj) 'Relationships between Energy Technology Sectors' /
-    elp.elpb
+    elcoalbio.elpb
     elpb.(elpb_new, elpb_old)
     eligcc.elbigcc
 /;
+
+set jcalib /elpb/;
+
+set map_calib(jcalib,jreal) /
+elpb.(elpb_old, elpb_new)
+/;
+
+set ices_el(iq) / ces_elpb /;
+
+set map_ices_el(ices_el,j) / ces_elpb.elpb /;
 
 set jel_firm(jel) 'Firm, non intermittent technologies' /
     elpb_new, elpb_old, elbigcc
@@ -69,26 +80,16 @@ set jel_stdgrid(jel) 'Technologies requiring standard grid infrastructure (i.e. 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='include_data'
 
-$gdxin '%datapath%data_mod_elbio'
-parameter elpb_capacity(n,t) 'Pulverized biomass 2010/2015 capacity [TW]';
-$loaddc elpb_capacity
-$gdxin
-
 *-------------------------------------------------------------------------------
 $elseif %phase%=='vars'
 
-* Lower bound for consumption of woody biomass for 'elpb_new', 'elpb_old', 'elbigcc'
-Q_IN.lo('wbio',jfed,t,n)$csi('wbio',jfed,t,n) = 1e-8;
-
 * Fix 'elpb_old' to its maximum production
-Q_EN.fx('elpb_old',t,n)$(K_EN.l('elpb_old',t,n) gt 1e-5) = mu('elpb_old',t,n) * K_EN.l('elpb_old',t,n);
+Q_EN.fx('elpb_old',t,n)$(K_EN.l('elpb_old',tfirst,n) gt 1e-5) = mu('elpb_old',t,n) * K_EN.l('elpb_old',t,n);
+* Q_EN.fx('elpb_new',t,n)$(year(t) gt 2010 and year(t) le 2020 and K_EN.l('elpb_old',tfirst,n) gt 1e-5) = max(1e-8, q_en_valid_weo('elpb',t,n) - Q_EN.l('elpb_old',t,n));
+* Q_EN.fx('elpb_new',t,n)$(year(t) gt 2010 and year(t) le 2020 and K_EN.l('elpb_old',tfirst,n) le 1e-5) = q_en_valid_weo('elpb',t,n);
 
-* Fix historical capacity in 2010-2015
-K_EN.fx('elpb_new',t,n)$((not tfix(t)) and elpb_capacity(n,t)) = max(elpb_capacity(n,t) - K_EN.l('elpb_old',t,n), 1e-6);
+* * 2005 capacitities are fixed to historical
+* K_EN.fx('elpb_new',t,n)$(year(t) eq 2005) = K_EN.lo('elpb_new',t,n); 
 
-$elseif %phase%=='gdx_items'
-
-* Parameters
-elpb_capacity
 
 $endif

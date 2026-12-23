@@ -1,4 +1,5 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/core_regions.gms
 * Geographic dimension and mapping with countries
 *-------------------------------------------------------------------------------
 
@@ -26,5 +27,6 @@ $elseif %phase%=='gdx_items'
 n
 oecd
 non_oecd
+eu
 
 $endif

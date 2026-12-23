@@ -1,0 +1,10 @@
+data_witch*/
+*.lst
+*.lxi
+*.log
+225*/
+results_*.gdx
+all_data_temp_*.gdx
+errors_*.txt
+*.zip
+conopt*.opt

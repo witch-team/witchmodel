@@ -1,15 +1,10 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/mod_solar.gms
 * Solar Powerplants (PV and CSP) to the electrical system
 *-------------------------------------------------------------------------------
 
 *-------------------------------------------------------------------------------
-$ifthen %phase%=='conf'
-
-* Number of solar classes: full (26) or reduced (5)
-$setglobal solar_classes full
-
-*-------------------------------------------------------------------------------
-$elseif %phase%=='sets'
+$ifthen %phase%=='sets'
 
 * introduce solar energy, pv and csp in the sets
 
@@ -22,6 +17,7 @@ set jel_own_mu(jel)        / elpv, elcsp /;
 set jinv_own_k(jinv)       / elpv, elcsp /;
 
 set jel_ren(jel)           / elpv, elcsp /;
+set j_curt(j)              / elpv, elcsp /;
 set jreal_to_scale(jreal)  / elpv, elcsp /;
 set j_to_scale(j)          / elpv, elcsp /;
 set jinv_to_scale(jinv)    / elpv, elcsp /;
@@ -43,51 +39,26 @@ set jreal_solar(jreal)      / elpv, elcsp /;
 set jinv_solar(jinv)        / elpv, elcsp /;
 
 set solar_dist          / near, far /;
-set solar_class_all             / c1*c26 /;
-$if %solar_classes%==full    set solar_class / solcf1*solcf26 /;
-$if %solar_classes%==reduced set solar_class / solcr1*solcr5 /;
+set solar_class         / c1*c26 /;
 
 set jintren(j) / elpv, elcsp /;
 
 set jel_firm(jel) 'Firm, non intermittent technologies' / elcsp /;
 
-set map_solar_class_all(solar_class, solar_class_all) /
-$ifthen.solclass %solar_classes%==reduced
-    solcr1.(c1)
-    solcr2.(c2*c9)
-    solcr3.(c10*c17)
-    solcr4.(c18*c25)
-    solcr5.(c26)    
-$elseif.solclass %solar_classes%==full
-$offeolcom
-    #solar_class:#solar_class_all
-$oneolcom
-$endif.solclass
-/;
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='include_data'
 
 $gdxin '%datapath%data_mod_solar'
 
-parameter pv_pot_all(n,solar_dist,solar_class_all) 'Solar PV total potential [TW]';
-$loaddc pv_pot_all=pv_pot
+parameter pv_pot0(n,solar_dist,solar_class) 'Solar PV total potential [TW]';
+$loaddc pv_pot0=pv_pot
 
-parameter csp_pot_all(n,solar_dist,solar_class_all) 'Solar CSP total potential [TW]';
-$loaddc csp_pot_all=csp_pot
-
-parameter solar_mu_all(solar_class_all,jel_solar) 'Full load hours binned by solar_class [h/yr]';
-$loaddc solar_mu_all=solar_mu
-
-parameter pv_pot(n,solar_dist,solar_class) 'Solar PV total potential [TW]';
-pv_pot(n,solar_dist,solar_class) = sum(solar_class_all$map_solar_class_all(solar_class, solar_class_all), pv_pot_all(n,solar_dist,solar_class_all));
-    
-parameter csp_pot(n,solar_dist,solar_class) 'Solar CSP total potential [TW]';
-csp_pot(n,solar_dist,solar_class) = sum(solar_class_all$map_solar_class_all(solar_class, solar_class_all), csp_pot_all(n,solar_dist,solar_class_all));
+parameter csp_pot0(n,solar_dist,solar_class) 'Solar CSP total potential [TW]';
+$loaddc csp_pot0=csp_pot
 
 parameter solar_mu(solar_class,jel_solar) 'Full load hours binned by solar_class [h/yr]';
-solar_mu(solar_class,jel_solar) = sum(solar_class_all$map_solar_class_all(solar_class, solar_class_all), solar_mu_all(solar_class_all, jel_solar))/
-    sum(solar_class_all$map_solar_class_all(solar_class, solar_class_all), 1);
+$loaddc solar_mu
 
 parameter inst_area(n,solar_dist) 'Available area for both PV and CSP installation (competition area) (n,solar_dist) [km^2]';
 $loaddc inst_area
@@ -95,30 +66,31 @@ $loaddc inst_area
 parameter inst_density(n,jel_solar) 'Installation density [MW/km^2]';
 $loaddc inst_density
 
-parameter k_en0_pv_all(solar_class_all,t,n) 'PV installed/baseline capacity (in all solar classes) [TW]';
-$loaddc k_en0_pv_all=k_en0_pv
-parameter k_en0_pv(solar_class,t,n) 'PV installed/baseline capacity (in the aggregated solar classes) [TW]';
-k_en0_pv(solar_class,t,n) = sum(solar_class_all$map_solar_class_all(solar_class, solar_class_all), k_en0_pv_all(solar_class_all, t,n));
-
-parameter k_en0_csp_all(solar_class_all,t,n) 'CSP installed/baseline capacity (in all solar classes) [TW]';
-$loaddc k_en0_csp_all=k_en0_csp
-parameter k_en0_csp(solar_class,t,n) 'CSP installed/baseline capacity (in the aggregated solar classes) [TW]';
-k_en0_csp(solar_class,t,n) = sum(solar_class_all$map_solar_class_all(solar_class, solar_class_all), k_en0_csp_all(solar_class_all, t,n));
-
-parameter oem_pv(*,n) 'PV oem cost';
-$loaddc oem_pv
-
-parameter oem_csp(n) 'CSP oem cost';
-$loaddc oem_csp
-
 $gdxin
+
+parameter pv_pot(n,solar_dist,solar_class) 'Solar PV total potential [TW]';
+parameter csp_pot(n,solar_dist,solar_class) 'Solar CSP total potential [TW]';
+
+parameter k_en0_pv(solar_class,t,n) 'PV installed/baseline capacity (in the aggregated solar classes) [TW]';
+parameter k_en0_csp(solar_class,t,n) 'CSP installed/baseline capacity (in the aggregated solar classes) [TW]';
 
 $gdxin '%datapath%data_validation.gdx'
-parameter mcost_inv_valid_solar(jreal,t,n);
-$loaddc mcost_inv_valid_solar=mcost_inv_valid_irena
+parameter mcost_inv_valid_pv(*,t,n);
+parameter mcost_inv_valid_csp(*,t,n);
+$loaddc mcost_inv_valid_pv=mcost_inv_valid_irena_pv
+$loaddc mcost_inv_valid_csp=mcost_inv_valid_irena_csp
+parameter oem_valid_pv(*,t,n);
+parameter oem_valid_csp(*,t,n);
+$loaddc oem_valid_pv=oem_valid_irena_pv oem_valid_csp=oem_valid_irena_csp
 $gdxin
+
+parameter mcost_inv_valid_solar(*,t,n);
+mcost_inv_valid_solar('elpv',t,n) = mcost_inv_valid_pv('elpv',t,n);
+mcost_inv_valid_solar('elcsp',t,n) = mcost_inv_valid_csp('elcsp',t,n);
+
 * for 2005 compute linear extrapolation backwards from 2010
-mcost_inv_valid_solar(jreal,t,n)$(year(t) eq 2005) = 2 * valuein(2010,mcost_inv_valid_solar(jreal,tt,n)) - valuein(2015,mcost_inv_valid_solar(jreal,tt,n));
+mcost_inv_valid_solar(jreal,t,n)$(year(t) eq 2005) = 2 * valuein(2010,mcost_inv_valid_solar(jreal,tt,n)) - 
+                                                         valuein(2015,mcost_inv_valid_solar(jreal,tt,n));
 
 * Learning data
 
@@ -126,11 +98,15 @@ mcost_inv_valid_solar(jreal,t,n)$(year(t) eq 2005) = 2 * valuein(2010,mcost_inv_
 floor_cost('elpv') = 0.25;
 floor_cost('elcsp') = 1.25;
 
-* learning rates (updated from IRENA Power Generation Costs in 2019 report, LCOE based) 
-* 10% for offshore wind, 23% for onshore wind, 23% for CSP and 36% for solar PV.
-* Learning by doing coefficients, converted from learning rates
-rd_coef('elpv','lbd') = log2(1 - 0.36);
+* IRENA (2021)
+rd_coef('elpv','lbd') = log2(1 - 0.34);
 rd_coef('elcsp','lbd') = log2(1 - 0.23);
+
+*-------------------------------------------------------------------------------
+$elseif %phase%=='include_dynamic_calibration_data'
+
+* calibrated in calib_solar
+execute_load '%tfpgdx%', k_en0_csp, k_en0_pv, pv_pot, csp_pot;
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='compute_data'
@@ -138,61 +114,66 @@ $elseif %phase%=='compute_data'
 delta_en(jreal_solar,t,n) = delta_en0(jreal_solar,n);
 delta_lcost(jreal_solar,t,n) = delta_en0(jreal_solar,n);
 
-mcost_inv0('elpv',n) = valuein(2005,mcost_inv_valid_solar('elpv',tt,n));
-k_en0('elpv',n) = sum(solar_class, k_en0_pv(solar_class,tfirst,n));
-oem('elpv',t,n) = oem_pv('mid',n);
+mcost_inv0('elpv',t,n) = mcost_inv_valid_solar('elpv',t,n);
+mcost_inv0('elpv',t,n)$(year(t) gt %last_year_calib%) = valuein(%last_year_calib%, mcost_inv0('elpv',tt,n));
+k_en0('elpv',t,n) = max(1e-8,sum(solar_class, k_en0_pv(solar_class,t,n)));
 
-mcost_inv0('elcsp',n) = valuein(2005,mcost_inv_valid_solar('elcsp',tt,n));
-k_en0('elcsp',n) = sum(solar_class, k_en0_csp(solar_class,tfirst,n));
-oem('elcsp',t,n) = oem_csp(n);
+oem('elpv',t,n)$(year(t) le 2020) = oem_valid_pv('elpv',t,n);
+oem('elpv',t,n)$(year(t) gt 2020) = valuein(2020,oem_valid_pv('elpv',tt,n));
 
-mu('elpv',tfirst,n)$(k_en0('elpv',n) gt eps) = sum(solar_class, solar_mu(solar_class,'elpv')*max(1e-8,k_en0_pv(solar_class,tfirst,n)))/k_en0('elpv',n);
-mu('elcsp',tfirst,n)$(k_en0('elcsp',n) gt eps) = sum(solar_class, solar_mu(solar_class,'elcsp')*max(1e-8,k_en0_csp(solar_class,tfirst,n)))/k_en0('elcsp',n);
+mcost_inv0('elcsp',tcalib,n) = mcost_inv_valid_solar('elcsp',tcalib,n);
+mcost_inv0('elcsp',t,n)$(year(t) gt %last_year_calib%) = valuein(%last_year_calib%, mcost_inv0('elcsp',tt,n));
+k_en0('elcsp',tcalib,n) = max(1e-8,sum(solar_class, k_en0_csp(solar_class,tcalib,n)));
+
+oem('elcsp',t,n)$(year(t) le 2020) = oem_valid_csp('elcsp',t,n);
+oem('elcsp',t,n)$(year(t) gt 2020) = valuein(2020,oem_valid_csp('elcsp',tt,n));
+
+mu('elpv',tcalib,n)$(k_en0('elpv',tcalib,n) gt eps) = sum(solar_class, solar_mu(solar_class,'elpv')*max(1e-8,k_en0_pv(solar_class,tcalib,n)))/k_en0('elpv',tcalib,n);
+mu('elcsp',tcalib,n)$(k_en0('elcsp',tcalib,n) gt eps) = sum(solar_class, solar_mu(solar_class,'elcsp')*max(1e-8,k_en0_csp(solar_class,tcalib,n)))/k_en0('elcsp',tcalib,n);
+mu('elpv',t,n)$(year(t) gt %last_year_calib%) = valuein(%last_year_calib%, mu('elpv',tt,n));
+mu('elcsp',t,n)$(year(t) gt %last_year_calib%) = valuein(%last_year_calib%, mu('elcsp',tt,n));
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='vars'
 
 variable I_EN_PV(solar_dist,solar_class,t,n);
-loadvarbnd(I_EN_PV,'(solar_dist,solar_class,t,n)',1e-8,1e-8,1e8);
-I_EN_PV.lo(solar_dist,solar_class,t,n) = 1e-8;
-I_EN_PV.up(solar_dist,solar_class,t,n) = max(1e-8,pv_pot(n,solar_dist,solar_class) * mcost_inv0('elpv',n));
-I_EN_PV.l(solar_dist,solar_class,t,n) = 1e-8;
+loadvarbnd(I_EN_PV,'(solar_dist,solar_class,t,n)',1e-8,1e-10,1);
 
 variable I_EN_CSP(solar_dist,solar_class,t,n);
-loadvarbnd(I_EN_CSP,'(solar_dist,solar_class,t,n)',1e-8,1e-8,1e8);
-I_EN_CSP.lo(solar_dist,solar_class,t,n) = 1e-8;
-I_EN_CSP.up(solar_dist,solar_class,t,n) = max(1e-8,csp_pot(n,solar_dist,solar_class) * mcost_inv0('elcsp',n));
+loadvarbnd(I_EN_CSP,'(solar_dist,solar_class,t,n)',1e-8,1e-10,1);
 
 variable K_EN_PV(solar_dist,solar_class,t,n);
 loadvarbnd(K_EN_PV,'(solar_dist,solar_class,t,n)',1e-6,1e-6,1e6);
-K_EN_PV.fx('near',solar_class,t,n)$(year(t) le 2015) = max(1e-6,k_en0_pv(solar_class,t,n));
-K_EN_PV.fx('far',solar_class,t,n)$(year(t) le 2015) = 1e-6;
-K_EN_PV.lo(solar_dist,solar_class,t,n)$(year(t) gt 2015) = valuein(2015, K_EN_PV.l(solar_dist,solar_class,tt,n));
-K_EN_PV.up(solar_dist,solar_class,t,n)$(year(t) gt 2015) = max(K_EN_PV.lo(solar_dist,solar_class,t,n),pv_pot(n,solar_dist,solar_class));
+K_EN_PV.fx('near',solar_class,t,n)$(year(t) le 2025) = max(1e-6,k_en0_pv(solar_class,t,n));
+K_EN_PV.fx('far',solar_class,t,n)$(year(t) le 2025) = 1e-6;
+K_EN_PV.fx('near',solar_class,t,n)$(year(t) eq 2025) = max(1e-6,k_en0_pv(solar_class,t,n)) * 1.2; 
+K_EN_PV.fx('far',solar_class,t,n)$(year(t) eq 2025) = 1e-6;
+K_EN_PV.up(solar_dist,solar_class,t,n)$(year(t) gt 2025) = max(1e-6,pv_pot(n,solar_dist,solar_class));
 
 variable K_EN_CSP(solar_dist,solar_class,t,n);
 loadvarbnd(K_EN_CSP,'(solar_dist,solar_class,t,n)',1e-6,1e-6,1e6);
-K_EN_CSP.fx('near',solar_class,t,n)$(year(t) le 2015) = max(1e-6,k_en0_csp(solar_class,t,n));
-K_EN_CSP.fx('far',solar_class,t,n)$(year(t) le 2015) = 1e-6;
-K_EN_CSP.lo(solar_dist,solar_class,t,n)$(year(t) gt 2015) = valuein(2015, K_EN_CSP.l(solar_dist,solar_class,tt,n));
-K_EN_CSP.up(solar_dist,solar_class,t,n)$(year(t) gt 2015) = max(K_EN_CSP.lo(solar_dist,solar_class,t,n),csp_pot(n,solar_dist,solar_class));
+K_EN_CSP.fx('near',solar_class,t,n)$(year(t) le 2025) = max(1e-6,k_en0_csp(solar_class,t,n));
+K_EN_CSP.fx('far',solar_class,t,n)$(year(t) le 2025) = 1e-6;
+K_EN_CSP.fx('near',solar_class,t,n)$(year(t) eq 2025) = max(1e-6,k_en0_csp(solar_class,t,n)) * 1.2;
+K_EN_CSP.fx('far',solar_class,t,n)$(year(t) eq 2025) = 1e-6;
+K_EN_CSP.up(solar_dist,solar_class,t,n)$(year(t) gt 2025) = max(1e-6,csp_pot(n,solar_dist,solar_class));
 
 K_EN.fx('elpv',tfirst(t),n) = sum((solar_dist,solar_class),K_EN_PV.l(solar_dist,solar_class,t,n));
 K_EN.fx('elcsp',tfirst(t),n) = sum((solar_dist,solar_class),K_EN_CSP.l(solar_dist,solar_class,t,n));
 
-K_EN.lo(jel_solar,t,n)$((K_EN.lo(jel_solar,t,n) lt K_EN.up(jel_solar,t,n)) and (year(t) ge 2020)) = valuein(2020, k_en_valid_tot(jel_solar,t,n));
+K_EN.lo(jel_solar,t,n)$((K_EN.lo(jel_solar,t,n) lt K_EN.up(jel_solar,t,n)) and (year(t) gt 2025)) = valuein(2025, k_en_valid_tot(jel_solar,t,n)) * 1.2;
 
 variable Q_EN_PV(solar_dist,solar_class,t,n);
 loadvarbnd(Q_EN_PV,'(solar_dist,solar_class,t,n)',1,1e-8,1e8);
-Q_EN_PV.up(solar_dist,solar_class,t,n) = max(1e-8,pv_pot(n,solar_dist,solar_class)*solar_mu(solar_class,'elpv'));
+Q_EN_PV.up(solar_dist,solar_class,t,n) = max(1e-8,pv_pot(n,solar_dist,solar_class) * solar_mu(solar_class,'elpv'));
 
 variable Q_EN_CSP(solar_dist,solar_class,t,n);
 loadvarbnd(Q_EN_CSP,'(solar_dist,solar_class,t,n)',1,1e-8,1e8);
-Q_EN_CSP.up(solar_dist,solar_class,t,n) = max(1e-8,csp_pot(n,solar_dist,solar_class)* solar_mu(solar_class,'elcsp'));
+Q_EN_CSP.up(solar_dist,solar_class,t,n) = max(1e-8,csp_pot(n,solar_dist,solar_class) * solar_mu(solar_class,'elcsp'));
 
 * Link core variables upper bounds to module specific upper bounds
-Q_EN.up('elpv',t,n) = sum((solar_dist,solar_class),(Q_EN_PV.up(solar_dist,solar_class,t,n)));
-Q_EN.up('elcsp',t,n) = sum((solar_dist,solar_class),(Q_EN_CSP.up(solar_dist,solar_class,t,n)));
+Q_EN.up('elpv',t,n) = Q_EN_BC.up('elpv',t,n);
+Q_EN.up('elcsp',t,n) = Q_EN_BC.up('elcsp',t,n);
 K_EN.up('elpv',t,n) = sum((solar_dist,solar_class),K_EN_PV.up(solar_dist,solar_class,t,n));
 K_EN.up('elcsp',t,n) = sum((solar_dist,solar_class),K_EN_CSP.up(solar_dist,solar_class,t,n));
 I_EN.up('elpv',t,n) = sum((solar_dist,solar_class),I_EN_PV.up(solar_dist,solar_class,t,n));
@@ -227,21 +208,20 @@ eqq_en_mu_csp_%clt%(solar_dist,solar_class,t,n)$(mapn_th('%clt%') and csp_pot(n,
 
 * PV electrical generation plants (new)
 eqk_en_pv_%clt%(solar_dist,solar_class,t,tp1,n)$(mapn_th1('%clt%') and pv_pot(n,solar_dist,solar_class))..
-                K_EN_PV(solar_dist,solar_class,tp1,n) =e= K_EN_PV(solar_dist,solar_class,t,n)*(1-delta_en('elpv',t,n))**tlen(t)
-                                                                        +tlen(t)*I_EN_PV(solar_dist,solar_class,t,n)/MCOST_INV('elpv',t,n);
+                K_EN_PV(solar_dist,solar_class,tp1,n) =e= K_EN_PV(solar_dist,solar_class,t,n) * (1 - delta_en('elpv',t,n))**tlen(t)
+                                                                        + tlen(t) * I_EN_PV(solar_dist,solar_class,t,n) / MCOST_INV('elpv',t,n);
 
 * CSP electrical generation plants (new)
 eqk_en_csp_%clt%(solar_dist,solar_class,t,tp1,n)$(mapn_th1('%clt%') and csp_pot(n,solar_dist,solar_class))..
-                K_EN_CSP(solar_dist,solar_class,tp1,n) =e= K_EN_CSP(solar_dist,solar_class,t,n)*(1-delta_en('elcsp',t,n))**tlen(t)
-                                                                        +tlen(t)*I_EN_CSP(solar_dist,solar_class,t,n)/MCOST_INV('elcsp',t,n);
-
+                K_EN_CSP(solar_dist,solar_class,tp1,n) =e= K_EN_CSP(solar_dist,solar_class,t,n) * (1 - delta_en('elcsp',t,n))**tlen(t)
+                                                                        + tlen(t) * I_EN_CSP(solar_dist,solar_class,t,n) / MCOST_INV('elcsp',t,n);
 * Total PV energy production
 eqq_en_pv_sum_%clt%(t,n)$(mapn_th('%clt%'))..
-                Q_EN('elpv',t,n) =e= sum((solar_dist,solar_class),Q_EN_PV(solar_dist,solar_class,t,n));
+                Q_EN_BC('elpv',t,n) =e= sum((solar_dist,solar_class),Q_EN_PV(solar_dist,solar_class,t,n));
 
 * Total CSP energy production
 eqq_en_csp_sum_%clt%(t,n)$(mapn_th('%clt%'))..
-                Q_EN('elcsp',t,n) =e= sum((solar_dist,solar_class),Q_EN_CSP(solar_dist,solar_class,t,n));
+                Q_EN_BC('elcsp',t,n) =e= sum((solar_dist,solar_class),Q_EN_CSP(solar_dist,solar_class,t,n));
 
 * Total PV capacity
 eqk_en_pv_sum_%clt%(t,n)$(mapn_th('%clt%') and tnofirst(t))..
@@ -261,10 +241,8 @@ eqi_en_csp_sum_%clt%(t,tp1,n)$mapn_th1_last('%clt%')..
 
 * Capacity constraint in the competition area (e.g. neweuro is excluded for computational reasons, but the constraint is practically irrelevant)
 eqk_en_solar_comp_%clt%(t,n,solar_dist)$(map_clt_n('%clt%',n) and (not tfix(t)) and (inst_area(n,solar_dist) gt 1))..
-                 sum(solar_class,K_EN_PV(solar_dist,solar_class,t,n)*1e6/inst_density(n,'elpv') +
-                                 K_EN_CSP(solar_dist,solar_class,t,n)*1e6/inst_density(n,'elcsp')) =l= inst_area(n,solar_dist);
-
-
+                 sum(solar_class,K_EN_PV(solar_dist,solar_class,t,n) * 1e6 / inst_density(n,'elpv') +
+                                 K_EN_CSP(solar_dist,solar_class,t,n) * 1e6 / inst_density(n,'elcsp')) =l= inst_area(n,solar_dist);
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='fix_variables'
@@ -313,8 +291,6 @@ inst_area
 inst_density
 k_en0_pv
 k_en0_csp
-oem_pv
-oem_csp
 
 * Variables
 I_EN_PV

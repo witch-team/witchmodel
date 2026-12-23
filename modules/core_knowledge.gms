@@ -1,4 +1,5 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/core_knowledge.gms
 * Research & Development
 * Options:
 *  - $setglobal rd_myopic_iter: Reset knowledge variables for the first 3 Nash iterations
@@ -170,7 +171,7 @@ krd_lead(rd,t) = sum(n$leadrd(rd,n), K_RD.l(rd,t,n));
 krd_oth_lead_krd(rd,t,n)$leadrd(rd,n) = krd_lead(rd,t) - K_RD.l(rd,t,n);
 
 * Reset quantities and prices of jrd techs
-MCOST_INV.l(jrd,t,n)$(not tfix(t)) = mcost_inv0(jrd,n);
+MCOST_INV.l(jrd,t,n)$(not tfix(t)) = mcost_inv0(jrd,t,n);
 Q_EN.l(jrd,t,n)$(not tfix(t)) = Q_EN.lo(jrd,t,n);
 * Reset quantities and prices of jrd fuels
 loop((jrd,fuel)$sum((t,n),cast(csi(fuel,jfed,t,n),jfed,jrd)),

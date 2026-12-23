@@ -1,6 +1,8 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - algo/conv_taton.gms
 * Tâtonnement algorithm
 *-------------------------------------------------------------------------------
+
 $set phase %1
 
 *-------------------------------------------------------------------------------
@@ -25,12 +27,12 @@ $elseif.a %phase%=='external_markets'
 
 loop(mkt$external(mkt),
 
-  # KNOWN BUG: If during the 5 last iterations, all balances have the same sign then mabalance_{rhs,lhs} is not defined
+  # Note: If during the 5 last iterations, all balances have the same sign then mabalance_{rhs,lhs} is not defined
   # (a) Get the market balance equation sides
   mbalance_rhs(run,siter, mkt, t) = smax(ssiter$(last_iter(5) and (mbalance(run,ssiter, mkt, t) lt 0)), mbalance(run,ssiter, mkt, t));
   mbalance_lhs(run,siter, mkt, t) = smin(ssiter$(last_iter(5) and (mbalance(run,ssiter, mkt, t) gt 0)), mbalance(run,ssiter, mkt, t));
 
-  # KNOWN BUG: If during the 5 last iterations, all prices have the same sign then price__{rhs,lhs} is not defined
+  # Note: If during the 5 last iterations, all prices have the same sign then price__{rhs,lhs} is not defined
   # (b) If market is clear, get the price equation sides
   price_rhs(run,siter, mkt, t) = smax(ssiter$(last_iter(5) and (mbalance(run,ssiter, mkt, t) eq mbalance_rhs(run,siter, mkt, t))), price_iter(run,ssiter, mkt,t));
   price_lhs(run,siter, mkt, t) = smin(ssiter$(last_iter(5) and (mbalance(run,ssiter, mkt, t) eq mbalance_lhs(run,siter, mkt, t))), price_iter(run,ssiter, mkt,t));

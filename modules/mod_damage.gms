@@ -1,187 +1,147 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/mod_damage.gms
 * Long-run Damages from Climate Change
 * - Economic impacts
-* - Adaptation
 *-------------------------------------------------------------------------------
 
 $ifthen %phase%=='conf'
 
-* Define adaptation efficacy
-$setglobal adap_efficiency ssp2
-$if %baseline%=='ssp1' $setglobal adap_efficiency ssp1_ssp5
-$if %baseline%=='ssp3' $setglobal adap_efficiency ssp3
-$if %baseline%=='ssp5' $setglobal adap_efficiency ssp1_ssp5
+$setglobal dmgcost 'COACCH_NoSLR'
+$setglobal dmgcostslr 'COACCH_SLR_Ad'
 
-* Check requirements
-$if set damage_feedback $if not set solve_climate $abort 'ERROR: solve_climate is required by damage_feedback.'
-$if set solve_climate $if not set adaptation $abort 'ERROR: solve_climate requires "adaptation" to be defined as "YES" or "NO".'
+*$setglobal dmgcost 'COACCH_NoSLR'
+*$setglobal dmgcostslr 'COACCH_SLR_NoAd'
 
-$if set damage_feedback $if not %n%=='witch13' $abort damage function is compatible only with witch13
+*$setglobal dmgcost 'COACCH_All_impacts_NoAd'
+*$setglobal dmgcostslr 'none'
 
-* Define damage cost function
-$setglobal damcost 'climcost'
+$setglobal dmgcostpb 'p50'
 
+*-------------------------------------------------------------------------------
 $elseif %phase%=='sets'
-
-set
-    iq  'Nodes representing economic values (which have a Q)' /ada, cap, act, gcap/
-    g   'Goods sector' /prada,rada,scap/
-;
 
 set conf /
 'mod_damage'.'enabled'
-$if set damage_feedback 'damage_feedback'.'enabled'
-$if set adaptation 'adaptation'.'%adaptation%'
+$if set dmg_feedback 'dmg_feedback'.'enabled'
 /;
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='include_data'
 
-
 $gdxin '%datapath%data_mod_damage'
 
-parameter k_h0(n);
-$loaddc k_h0
+parameter comega(*,n,*);
+$loaddc comega
 
-parameter k_edu0(n);
-$loaddc k_edu0
+*For non-convex functions
+*comega('COACCH_NoSLR',n,'b2')$(comega('COACCH_NoSLR',n,'b2') le 0)=0;
 
-parameter owa(*,n);
-$loaddc owa
+parameter comega_slr(*,n,*);
+$loaddc comega_slr
 
-parameter ces_ada(*,n);
-$loaddc ces_ada
+*for non-convex functions
+*comega_slr('COACCH_SLR_Ad',n,'b2')$(comega_slr('COACCH_SLR_Ad',n,'b2') le 0)=0;
+*comega_slr('COACCH_SLR_NoAd',n,'b2')$(comega_slr('COACCH_SLR_NoAd',n,'b2') le 0)=0;
 
-parameter comega_neg(*,n,polydeg);
-$loaddc comega_neg
+*no positive impacts from SLR possible
+comega_slr('COACCH_SLR_Ad',n,'b1')$(comega_slr('COACCH_SLR_Ad',n,'b1') le 0)=0;
+comega_slr('COACCH_SLR_NoAd',n,'b1')$(comega_slr('COACCH_SLR_NoAd',n,'b1') le 0)=0;
 
-parameter comega_pos(*,n,polydeg);
-$loaddc comega_pos
+parameter comega_qmul(*,n,*) 'Damage function quantile multiplier';
+$loaddc comega_qmul
+
+comega_qmul('%dmgcostslr%',n,'p05')$(comega_qmul('%dmgcostslr%',n,'p05') le 0) = 0;
+comega_qmul('%dmgcost%',n,'p05')$(comega_qmul('%dmgcost%',n,'p05') le 0) = 0;
+
+comega_qmul('%dmgcostslr%',n,'p05')$(comega_qmul('%dmgcostslr%',n,'p025') le 0) = 0;
+comega_qmul('%dmgcost%',n,'p05')$(comega_qmul('%dmgcost%',n,'p025') le 0) = 0;
+
+parameter temp_base(*) 'temperature adjustment for the damage function';
+$loaddc temp_base
 
 $gdxin
-
-
-* Adaptation efficiency
-
-$if not set adap_efficiency $setglobal adap_efficiency 'ssp2'
-
-$ifthen.ae %adap_efficiency%=='ssp2'
-ces_ada('eff',n)      = 1;
-
-$elseif.ae %adap_efficiency%=='ssp1_ssp5'
-ces_ada('eff',n)      = 1.25;
-
-$elseif.ae %adap_efficiency%=='ssp3'
-ces_ada('eff',n)      = 0.75;
-
-$endif.ae
-
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='compute_data'
 
-delta('prada') = 0.1;
-delta('rada') = 1;
-delta('scap') = 0.03;
-
 *-------------------------------------------------------------------------------
 $elseif %phase%=='vars'
+
+* Lower bound for temperature
+TEMP.lo('atm',t,n)$tnofirst(t) = temp_base('%dmgcost%');
 
 variable OMEGA(t,n) 'economic impact from climate change [% of GDP]';
 loadvarbnd(OMEGA,'(t,n)',0,-inf,+inf);
 
-K.fx('prada',tfirst,n) = 1e-5;
-K.fx('rada',tfirst,n)  = 1e-5;
-K.fx('scap',tfirst,n)  = 1e-5;
-
 * OMEGA fixed in first period
 OMEGA.fx(t,n)$tfirst(t) = 1
-$if set damage_feedback  + (comega_pos('%damcost%',n,'deg1')*0.859 + comega_pos('%damcost%',n,'deg2')*0.859**comega_pos('%damcost%',n,'deg3')+comega_pos('%damcost%',n,'deg4'))
-$if set damage_feedback  + (comega_neg('%damcost%',n,'deg1')*0.859 + comega_neg('%damcost%',n,'deg2')*0.859**comega_neg('%damcost%',n,'deg3')+comega_neg('%damcost%',n,'deg4'))
+*$if set dmg_feedback  + (comega_pos('%dmgcost%',n,'deg1')*0.859 + comega_pos('%dmgcost%',n,'deg2')*0.859**comega_pos('%dmgcost%',n,'deg3')+comega_pos('%dmgcost%',n,'deg4'))
+*$if set dmg_feedback  + (comega_neg('%dmgcost%',n,'deg1')*0.859 + comega_neg('%dmgcost%',n,'deg2')*0.859**comega_neg('%dmgcost%',n,'deg3')+comega_neg('%dmgcost%',n,'deg4'))
 ;
 *-------------------------------------------------------------------------------
 $elseif %phase%=='eql'
 
-$ifthen.f set damage_feedback
 eqomega_%clt%
-
-$iftheni.ada %adaptation%=='YES'
-eqq_ada_%clt%
-eqq_act_%clt%
-eqq_cap_%clt%
-eqq_gcap_%clt%
-$endif.ada
-
-$endif.f
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='eqs'
 
-$ifthen.f set damage_feedback
-
 **damage function
-eqomega_%clt%(tp1,t,n)$(mapn_th1('%clt%'))..
-                OMEGA(tp1,n) =e= 1 + (comega_pos('%damcost%',n,'deg1')*TEMP('atm',tp1,n) +
-                                        comega_pos('%damcost%',n,'deg2')*TEMP('atm',tp1,n)**comega_pos('%damcost%',n,'deg3') +
-                                        comega_pos('%damcost%',n,'deg4'))
-                                 + (comega_neg('%damcost%',n,'deg1')*TEMP('atm',tp1,n) +
-                                        comega_neg('%damcost%',n,'deg2')*TEMP('atm',tp1,n)**comega_neg('%damcost%',n,'deg3') +
-                                        comega_neg('%damcost%',n,'deg4'))
-$ifi %adaptation%=='YES'       / ( 1 + Q('ADA',tp1,n)**ces_ada('exp',n) )
+eqomega_%clt%(tp1,t,n)$(mapn_th1_last('%clt%'))..
+                OMEGA(tp1,n) =e= 1 + comega_qmul('%dmgcost%',n,'%dmgcostpb%') *
+                                     (comega('%dmgcost%',n,'b1') * (TEMP('atm',tp1,n) - temp_base('%dmgcost%')) + comega('%dmgcost%',n,'b2') * (TEMP('atm',tp1,n) - temp_base('%dmgcost%'))**2
+                                   - comega('%dmgcost%',n,'b1') * (TEMP('atm','4',n) - temp_base('%dmgcost%')) - comega('%dmgcost%',n,'b2') * (TEMP('atm','4',n) - temp_base('%dmgcost%'))**2  
+                                    + comega('%dmgcost%',n,'c')
+                    + comega_qmul('%dmgcostslr%',n,'%dmgcostpb%') * (comega_slr('%dmgcostslr%',n,'b1') * GMSLR(tp1,n) + comega_slr('%dmgcostslr%',n,'b2') * GMSLR(tp1,n)**2)
+                    - comega_qmul('%dmgcostslr%',n,'%dmgcostpb%') * (comega_slr('%dmgcostslr%',n,'b1') * GMSLR('4',n) - comega_slr('%dmgcostslr%',n,'b2') * GMSLR('4',n)**2)
+                                     )
 ;
 
-$iftheni.ada %adaptation%=='YES'
-eqq_ada_%clt%(t,n)$(mapn_th('%clt%'))..   
-            Q('ADA',t,n)  =e= ces_ada('tfpada',n)*(owa("act",n)*Q('ACT',t,n)**ces_ada('ada',n)+ owa("cap",n)*Q('CAP',t,n)**ces_ada('ada',n))**(1/ces_ada('ada',n));
+*-------------------------------------------------------------------------------
+$elseif %phase%=='after_solve'
 
-eqq_act_%clt%(t,n)$(mapn_th('%clt%'))..   
-            Q('ACT',t,n)  =e= ces_ada('eff',n) *owa('actc',n)*(owa("rada",n)*I('RADA',t,n)**ces_ada('act',n)+ owa("prada",n)*K('PRADA',t,n)**ces_ada('act',n))**(1/ces_ada('act',n));
+$ifthen.f not set solve_climate
 
-eqq_cap_%clt%(t,n)$(mapn_th('%clt%'))..   
-            Q('CAP',t,n)  =e= (owa("gcap",n)*Q('GCAP',t,n)**ces_ada('cap',n)+ owa("scap",n)*K('SCAP',t,n)**ces_ada('cap',n))**(1/ces_ada('cap',n));
-
-eqq_gcap_%clt%(t,n)$(mapn_th('%clt%'))..  
-            Q('GCAP',t,n) =e= ((k_h0(n)+k_edu0(n))/2)*tfpy(t,n);
-$endif.ada
+* Adjust to lower bound when computing exogenously temperature
+TEMP.fx('atm',t,n)$(not tfix(t) and TEMP.l('atm',t,n) le temp_base('%dmgcost%')) = temp_base('%dmgcost%');
 
 $endif.f
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='fix_variables'
 
-$if set damage_feedback tfixvar(OMEGA,'(t,n)')
+tfixvar(OMEGA,'(t,n)')
 
 *-------------------------------------------------------------------------------
-$elseif %phase%=='after_nashloop'
-
-$if not set damage_feedback OMEGA.l(t,n)$(not tfix(t)) = 1;
-
 $elseif %phase%=='summary_report'
 
 parameter resdam(t,n) 'Residual damage [T$]';
 resdam(t, n) = Q.l('y', t, n) * (OMEGA.l(t, n) - 1);
 
 parameter grossdam(t,n) 'Gross damage [T$]';
-grossdam(t,n) = Q.l('y', t, n) * ((comega_neg('%damcost%',n, 'deg1') + comega_pos('%damcost%',n, 'deg1')) * TEMP.l('atm', t, n) +
-                                (comega_neg('%damcost%',n, 'deg2') + comega_pos('%damcost%',n, 'deg2')) * TEMP.l('atm', t, n) ** comega_neg('%damcost%',n,'deg3') +
-                                (comega_neg('%damcost%',n, 'deg4') + comega_pos('%damcost%',n, 'deg4'))
-                               );
+grossdam(t,n)$(year(t) gt 2020) = Q.l('y', t, n) * comega_qmul('%dmgcost%',n,'%dmgcostpb%') *
+                                     (comega('%dmgcost%',n,'b1') * (TEMP.l('atm',t,n) - temp_base('%dmgcost%')) + comega('%dmgcost%',n,'b2') * (TEMP.l('atm',t,n) - temp_base('%dmgcost%'))**2 
+                                   - comega('%dmgcost%',n,'b1') * (TEMP.l('atm','4',n) - temp_base('%dmgcost%')) - comega('%dmgcost%',n,'b2') * (TEMP.l('atm','4',n) - temp_base('%dmgcost%'))**2 
+                                   + comega('%dmgcost%',n,'c'));
 
-parameter dam_rep(t,n,*) 'Damages in terms of OMEGA approx %GDP loss' ;
-$ifthen.d set damage_feedback
-dam_rep(t,n,'standard_gross') = (comega_pos('%damcost%',n,'deg1')*TEMP.l('atm',t,n) + comega_pos('%damcost%',n,'deg2')*TEMP.l('atm',t,n)**comega_pos('%damcost%',n,'deg3')+comega_pos('%damcost%',n,'deg4'))  +(comega_neg('%damcost%',n,'deg1')*TEMP.l('atm',t,n) + comega_neg('%damcost%',n,'deg2')*TEMP.l('atm',t,n)**comega_neg('%damcost%',n,'deg3')+comega_neg('%damcost%',n,'deg4'));
-$if %adaptation%=='YES'   dam_rep(t,n,'standard_adapted') = (comega_neg('%damcost%',n,'deg1')*TEMP.l('atm',t,n) + comega_neg('%damcost%',n,'deg2')*TEMP.l('atm',t,n)**comega_neg('%damcost%',n,'deg3')+comega_neg('%damcost%',n,'deg4')) *(Q.l('ADA',t,n)**ces_ada('exp',n) / ( 1 + Q.l('ADA',t,n)**ces_ada('exp',n) ))
-$endif.d
+parameter dam_rep(t,n,*) 'Damages in terms of OMEGA approx [%GDP loss]';
+dam_rep(t,n,'standard_gross')$(year(t) gt 2020) = comega_qmul('%dmgcost%',n,'%dmgcostpb%') *
+                                     (comega('%dmgcost%',n,'b1') * (TEMP.l('atm',t,n) - temp_base('%dmgcost%')) + comega('%dmgcost%',n,'b2') * (TEMP.l('atm',t,n) - temp_base('%dmgcost%'))**2 
+                                   - comega('%dmgcost%',n,'b1') * (TEMP.l('atm','4',n) - temp_base('%dmgcost%')) - comega('%dmgcost%',n,'b2') * (TEMP.l('atm','4',n) - temp_base('%dmgcost%'))**2 
+                                   + comega('%dmgcost%',n,'c'))
+;
+
+$ifthen.slr set mod_slr
+dam_rep(t,n,'SLR') = comega_qmul('%dmgcostslr%',n,'%dmgcostpb%') * (comega_slr('%dmgcostslr%',n,'b1') * GMSLR.l(t,n) + comega_slr('%dmgcostslr%',n,'b2') * GMSLR.l(t,n)**2) - (comega_qmul('%dmgcostslr%',n,'%dmgcostpb%') * (comega_slr('%dmgcostslr%',n,'b1') * GMSLR.l('4',n) - comega_slr('%dmgcostslr%',n,'b2') * GMSLR.l('4',n)**2));
+$else.slr
+dam_rep(t,n,'SLR') = 0;
+$endif.slr
 
 $elseif %phase%=='gdx_items'
 
 * Parameters
-ces_ada
-comega_neg
-comega_pos
-k_edu0
-k_h0
-owa
+comega
+
 
 * Variables
 OMEGA

@@ -1,4 +1,5 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/mod_oil.gms
 * Oil Extraction
 * Options:
 * - Oil Extraction sector with reduced oil grades ($setglobal mod_oilextr_simplified)
@@ -15,6 +16,9 @@ $if %baseline%=='ssp5' $setglobal fossil_oil M
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='sets'
+
+set oil_producer(n);
+oil_producer(n) = YES;
 
 set f_mkt /'oil'/;
 
@@ -153,10 +157,23 @@ positive variable Q_OUT(f,t,n) 'Extracted primary energy supplies [TWh]';
 loadvarbnd(Q_OUT,'(f,t,n)',1e-5,0,+inf);
 
 * Base year 2005
-OILPROD.fx(t,n,oilg)$(year(t) eq 2005) = sum_oilg(oil_capacity(oilg,n));
+OILPROD.up(t,n,oilg)$(year(t) eq 2005) = sum_oilg(oil_capacity(oilg,n));
 
-* Manual calibration until 2015
-Q_OUT.fx('oil',t,n)$(year(t) ge 2010 and year(t) le 2015) = q_out_valid_weo('oil',t,n);
+Q_OUT.fx('oil',tcalib,n)= q_out_valid_weo('oil',tcalib,n);
+Q_FUEL.fx('oil',tcalib,n)= q_fuel_valid_weo('oil',tcalib,n);
+
+
+* For NON Oil Producers, fix all variables to zero
+oil_producer(n)$(oil_reserve('g1','m',n) lt 1e-1) = NO;
+Q_EMI_OUT.fx('oil',t,n)$(not oil_producer(n)) = 0;
+OILCAP.fx(t,n,oilg)$(not oil_producer(n)) = 0;
+OILPROD.fx(t,n,oilg)$(not oil_producer(n)) = 0;
+I_OIL.fx(t,n,oilg)$(not oil_producer(n)) = 0;
+COST_OIL.fx(t,n,oilg)$(not oil_producer(n)) = 0;
+CUM_OIL.fx(t,n,oilg)$(not oil_producer(n)) = 0;
+ADDOILCAP.fx(t,n,oilg)$(not oil_producer(n)) = 0;
+I_OUT.fx('oil',t,n)$(not oil_producer(n)) = 0;
+Q_OUT.fx('oil',t,n)$(not oil_producer(n)) = 0;
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='eql'
@@ -174,42 +191,42 @@ eqq_emi_out_oil_%clt%
 $elseif %phase%=='eqs'
 
 * Capacity
-eqoilcap_%clt%(t,tp1,n,oilg)$(mapn_th1('%clt%') and valid_oilg(oilg))..
+eqoilcap_%clt%(t,tp1,n,oilg)$(mapn_th1('%clt%') and valid_oilg(oilg) and oil_producer(n))..
     OILCAP(tp1,n,oilg) =e= OILCAP(t,n,oilg) * (1-delta_oilg)**tlen(t) + tlen(t) * ADDOILCAP(t,n,oilg);
 
 * Production
-eqoilprod_%clt%(t,tp1,n,oilg)$(mapn_th1('%clt%') and valid_oilg(oilg))..
+eqoilprod_%clt%(t,tp1,n,oilg)$(mapn_th1('%clt%') and valid_oilg(oilg) and oil_producer(n))..
     OILPROD(tp1,n,oilg) =l= OILCAP(tp1,n,oilg);
 
-eqq_out_oil_%clt%(t,n)$(mapn_th('%clt%'))..
+eqq_out_oil_%clt%(t,n)$(mapn_th('%clt%') and oil_producer(n))..
     Q_OUT('oil',t,n) =e= sum(oilg$valid_oilg(oilg), OILPROD(t,n,oilg));
 
 * Cumulative production
-eqcum_oil_%clt%(t,tp1,n,oilg)$(mapn_th1('%clt%') and valid_oilg(oilg))..
+eqcum_oil_%clt%(t,tp1,n,oilg)$(mapn_th1('%clt%') and valid_oilg(oilg) and oil_producer(n))..
     CUM_OIL(tp1,n,oilg) =e= CUM_OIL(t,n,oilg) + tlen(t) * OILPROD(t,n,oilg);
 
 * Cost
-eqcost_oil_%clt%(t,tp1,n,oilg)$(mapn_th1_last('%clt%') and valid_oilg(oilg))..
+eqcost_oil_%clt%(t,tp1,n,oilg)$(mapn_th1_last('%clt%') and valid_oilg(oilg) and oil_producer(n))..
     COST_OIL(t,n,oilg) =e= oil_cost(oilg,n) * (0.9 + 0.1 * tlen(t) * (ADDOILCAP(t,n,oilg) / sum_oilg(oil_esp_capacity(oilgg,'%fossil_oil%',n)))**3) +
                            oil_cost(oilg,n) * 0.1 * (tlen(t) * ADDOILCAP(t,n,oilg) / sum_oilg(oil_esp_capacity(oilgg,'%fossil_oil%',n)))**(1/3) +
                            oil_cum(oilg,n) * ((tlen(t) * OILPROD(t,n,oilg) + CUM_OIL(t,n,oilg)) / (sum_oilg(oil_reserve(oilgg,'%fossil_oil%',n))))**3;
 
 * Investments
-eqi_oil_%clt%(t,tp1,n,oilg)$(mapn_th1_last('%clt%') and valid_oilg(oilg))..
+eqi_oil_%clt%(t,tp1,n,oilg)$(mapn_th1_last('%clt%') and valid_oilg(oilg) and oil_producer(n))..
     I_OIL(t,n,oilg) =e= ADDOILCAP(t,n,oilg) * COST_OIL(t,n,oilg);
 
 * Total investment
-eqi_out_oil_%clt%(t,tp1,n)$(mapn_th1_last('%clt%')).. 
+eqi_out_oil_%clt%(t,tp1,n)$(mapn_th1_last('%clt%') and oil_producer(n)).. 
     I_OUT('oil',t,n) =e= sum(oilg$valid_oilg(oilg), I_OIL(t,n,oilg));
 
 * Emissions
-eqq_emi_out_oil_%clt%(t,n)$(mapn_th('%clt%'))..
+eqq_emi_out_oil_%clt%(t,n)$(mapn_th('%clt%') and oil_producer(n))..
     Q_EMI_OUT('oil',t,n) =e= sum(oilg$valid_oilg(oilg), (oil_emi_st(oilg,n) + emi_sys('extract',t,n)) * OILPROD(t,n,oilg));
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='before_solve'
 
-MCOST_FUEL.fx('oil',t,n)$(not tfix(t)) = max(sum(tfirst, FPRICE.l('oil',tfirst))*0.1, FPRICE.l('oil',t) + p_mkup('oil',t,n));
+MCOST_FUEL.fx('oil',t,n) = max(FPRICE.l('oil',t) * 0.1, FPRICE.l('oil',t) + p_mkup('oil',t,n));
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='fix_variables'
@@ -228,9 +245,8 @@ tfix1var(I_OUT,'(f,t,n)')
 *-------------------------------------------------------------------------------
 $elseif %phase%=='dynamic_calibration'
 
-
-emi_sys('extract',t,n)$(year(t) le 2015) = (q_emi_valid('co2_out',t,n) - sum(oilg$valid_oilg(oilg), (oil_emi_st(oilg,n)) * OILPROD.l(t,n,oilg)))/(sum(oilg, OILPROD.l(t,n,oilg))*card(oilg));
-emi_sys('extract',t,n)$(year(t) gt 2015) = valuein(2015, emi_sys('extract',tt,n));
+emi_sys('extract',t,n)$(year(t) le 2020) = div0((q_emi_valid('co2_out',t,n) - sum(oilg$valid_oilg(oilg), (oil_emi_st(oilg,n)) * OILPROD.l(t,n,oilg))),(sum(oilg, OILPROD.l(t,n,oilg))*card(oilg)));
+emi_sys('extract',t,n)$(year(t) gt 2020) = valuein(2020, emi_sys('extract',tt,n));
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='gdx_items'
@@ -239,6 +255,7 @@ $elseif %phase%=='gdx_items'
 map_oilgrade
 oilg
 valid_oilg
+oil_producer
 
 * Parameters
 delta_oilg

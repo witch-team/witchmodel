@@ -3,8 +3,8 @@ message: If you use this model, please cite it as below.
 type: software
 title: WITCH - World Induced Technical Change Hybrid model
 abstract: WITCH is a global dynamic model integrating the interactions between the economy, the technological options, and climate change.
-version: "5.2.1"
-date-released: 2021-01-15
+version: "6.0-ScenarioMIP"
+date-released: 2025-06-01
 authors:
 - family-names: "Drouet"
   given-names: "Laurent"
@@ -79,7 +79,7 @@ authors:
   affiliation: ["Fondazione Centro Euro-Mediterraneo sui Cambiamenti Climatici", "RFF-CMCC European Institute on Economics and the Environment"]
 license: Apache-2.0
 url: https://www.witchmodel.org/
-repository-code: https://github.com/witch-team/witch
+repository-code: https://github.com/witch-team/witchmodel
 keywords:
   - integrated
   - energy

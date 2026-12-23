@@ -1,8 +1,7 @@
-*-------------------------------------------------------------------------------       
-* macros.gms
-* 
+*-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - macros.gms
 * Define macros to simplify complex and repetitive expressions
-*-------------------------------------------------------------------------------                
+*-------------------------------------------------------------------------------
 
 * Build a polynomial expression
 $if not defined polydeg set polydeg 'Set of polynomial degrees' / deg0*deg11 /;
@@ -84,6 +83,25 @@ $macro putlog(msg) \
   putclose output;
 
 *-------------------------------------------------------------------------------
+* Write debug gdx, optionnally with run and iteration indices
+
+$macro debug_run_iter \
+put_utility 'gdxOut' / 'debug_' run.tl:0 '_' siter.tl:0; \
+execute_unload;
+
+$macro debug_run \
+put_utility 'gdxOut' / 'debug_' run.tl:0; \
+execute_unload;
+
+$macro debug_iter \
+put_utility 'gdxOut' / 'debug_' siter.tl:0; \
+execute_unload;
+
+$macro debug \
+put_utility 'gdxOut' / 'debug'; \
+execute_unload;
+
+*-------------------------------------------------------------------------------
 * Load parameters from startgdx
 
 $ifthen.st not set startgdx2
@@ -103,17 +121,22 @@ if(execerror gt prevexecerrors, \
 $endif.st
 
 *-------------------------------------------------------------------------------
-* coalition
+* Coalition
 $macro mapn(clt) map_clt_n(&clt,n) 
 $macro mapnn(clt) map_clt_n(&clt,nn) 
-* time horizon
+
+
+* Time horizon
 $macro mapn_th(clt) (map_clt_n(&clt,n) and (not tfix(t)) and (year(t) le yeoh))
 $macro mapn_th1(clt) (map_clt_n(&clt,n) and (not tfix(tp1)) and pre(t,tp1) and (year(t) lt yeoh))
 $macro mapn_th2(clt) (map_clt_n(&clt,n) and (not tfix(tp2)) and pre(t,tp1) and pre(tp1,tp2) and (year(t) lt yeoh))
 $macro mapn_th1_last(clt) (map_clt_n(&clt,n) and \
       (((not tfix(tp1)) and pre(t,tp1) and (year(t) lt yeoh)) or (year(t) eq yeoh and sameas(t,tp1))))
 $macro time_th1_last (((not tfix(tp1)) and pre(t,tp1) and (year(t) lt yeoh)) or (year(t) eq yeoh and sameas(t,tp1)))
-* cooperation
+
+$macro year_range(year1,year2) (year(t) ge year1 and year(t) le year2)
+
+* Cooperation
 $macro cooprd (sum(clt$(map_clt_n(clt,n) and rd_cooperation(rd,clt)),1) eq 1)
 $macro nocooprd (sum(clt$(map_clt_n(clt,n) and rd_cooperation(rd,clt)),1) ne 1)
 
@@ -133,35 +156,35 @@ $macro depreciation_rate(tech) 1 - exp( 1 / ( - lifetime(&tech,n) + (0.01/2) * l
 * Production functions
 
 $macro cobb(out,fac1id,fac1exp,fac2id,fac2exp) \
-    q0(&out,n)*( \
-        (&fac1exp/q0(&fac1id,n))**(alpha(&fac1id,n))* \
-        (&fac2exp/q0(&fac2id,n))**(alpha(&fac2id,n)) \
+    q0(&out,t,n)*( \
+        (&fac1exp/q0(&fac1id,t,n))**(alpha(&fac1id,t,n))* \
+        (&fac2exp/q0(&fac2id,t,n))**(alpha(&fac2id,t,n)) \
     )
 
 $macro ces(out,fac1id,fac1exp,fac2id,fac2exp) \
-    q0(&out,n)*( \
-        alpha(&fac1id,n)*(&fac1exp/q0(&fac1id,n))**rho(&out,t)+ \
-        alpha(&fac2id,n)*(&fac2exp/q0(&fac2id,n))**rho(&out,t) \
+    q0(&out,t,n)*( \
+        alpha(&fac1id,t,n)*(&fac1exp/q0(&fac1id,t,n))**rho(&out,t)+ \
+        alpha(&fac2id,t,n)*(&fac2exp/q0(&fac2id,t,n))**rho(&out,t) \
     )**(1/rho(&out,t))
 
 $macro ces3(out,fac1id,fac1exp,fac2id,fac2exp,fac3id,fac3exp) \
-    q0(&out,n)*( \
-        alpha(&fac1id,n)*(&fac1exp/q0(&fac1id,n))**rho(&out,t)+ \
-        alpha(&fac2id,n)*(&fac2exp/q0(&fac2id,n))**rho(&out,t)+ \
-        alpha(&fac3id,n)*(&fac3exp/q0(&fac3id,n))**rho(&out,t) \
+    q0(&out,t,n)*( \
+        alpha(&fac1id,t,n)*(&fac1exp/q0(&fac1id,t,n))**rho(&out,t)+ \
+        alpha(&fac2id,t,n)*(&fac2exp/q0(&fac2id,t,n))**rho(&out,t)+ \
+        alpha(&fac3id,t,n)*(&fac3exp/q0(&fac3id,t,n))**rho(&out,t) \
     )**(1/rho(&out,t))
 
 $macro lin(out,fac1id,fac1exp,fac2id,fac2exp) \
-    q0(&out,n)*( \
-        alpha(&fac1id,n)*(&fac1exp/q0(&fac1id,n))+ \
-        alpha(&fac2id,n)*(&fac2exp/q0(&fac2id,n)) \
+    q0(&out,t,n)*( \
+        alpha(&fac1id,t,n)*(&fac1exp/q0(&fac1id,t,n))+ \
+        alpha(&fac2id,t,n)*(&fac2exp/q0(&fac2id,t,n)) \
     )
 
 $macro lin3(out,fac1id,fac1exp,fac2id,fac2exp,fac3id,fac3exp) \
-    q0(&out,n)*( \
-        alpha(&fac1id,n)*(&fac1exp/q0(&fac1id,n))+ \
-        alpha(&fac2id,n)*(&fac2exp/q0(&fac2id,n))+ \
-        alpha(&fac3id,n)*(&fac3exp/q0(&fac3id,n)) \        
+    q0(&out,t,n)*( \
+        alpha(&fac1id,t,n)*(&fac1exp/q0(&fac1id,t,n))+ \
+        alpha(&fac2id,t,n)*(&fac2exp/q0(&fac2id,t,n))+ \
+        alpha(&fac3id,t,n)*(&fac3exp/q0(&fac3id,t,n)) \        
     )
 
 *-------------------------------------------------------------------------------
@@ -176,12 +199,3 @@ $macro checkforproblems(clt) \
   if((solrep(&clt,'solvestat') ne 1) or (solrep(&clt,'modelstat') ne 2), \
     cproblem(&clt) = yes; \
   else cproblem(&clt) = no;)
-
-*-------------------------------------------------------------------------------
-* Frozen variables
-
-$macro freezevar(name,idx) \
-&name.fx&&idx = &name.l&&idx;
-
-$macro nullvar(name,idx) \
-&name.fx&&idx = 0;

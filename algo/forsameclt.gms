@@ -1,3 +1,8 @@
+*-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - algo/forsameclt.gms
+* Macro forsameclt: apply an action to the coalition of a given name
+*-------------------------------------------------------------------------------
+
 $macro forsameclt(action,clt) \
 $label loop0
 $if "a%1"=="a" $goto loop1

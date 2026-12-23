@@ -1,16 +1,18 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/mod_gas.gms
 * Gas Resources
 *-------------------------------------------------------------------------------
 
 $ifthen %phase%=='conf'
 
 * Define default resource availability levels for baseline
-$if %baseline%=='ssp1' $setglobal fossil_gas L
+*$if %baseline%=='ssp1' $setglobal fossil_gas L
+$if %baseline%=='ssp1' $setglobal fossil_gas M
 $if %baseline%=='ssp2' $setglobal fossil_gas M
 $if %baseline%=='ssp3' $setglobal fossil_gas H
 $if %baseline%=='ssp4' $setglobal fossil_gas M
 $if %baseline%=='ssp5' $setglobal fossil_gas H
-$if %baseline%=='ssp5' $setglobal nogastrade
+*$if %baseline%=='ssp5' $setglobal nogastrade
 $if %baseline%=='ssp3' $setglobal nogastrade
 
 $elseif %phase%=='sets'
@@ -29,8 +31,11 @@ $gdxin '%datapath%data_mod_gas'
 parameter trade_poly_gas(polydeg,*,n);
 $loaddc trade_poly_gas
 
-parameter trade_scale_gas(*);
-$loaddc trade_scale_gas
+parameter trade_scale_gas(*) /
+H 1
+M 100
+L 1000
+/;
 
 parameter cgas(*,*) 'Gas price function coefficients';
 $loaddc cgas
@@ -46,7 +51,8 @@ Q_EMI_OUT.fx('gas',t,n) = 0;
 *-------------------------------------------------------------------------------
 $elseif %phase%=='before_solve'
 
-FPRICE.l('gas',t)$(not tfix(t)) = max(valuein(2005,FPRICE.l('gas',tt)), poly((wcum('gas',t) - cexs('gas','cum0')), cgas(polydeg,'%fossil_gas%')));
+FPRICE.l('gas',t)$(not tfix(t)) = max(valuein(2005,FPRICE.l('gas',tt)), 
+                                  poly((wcum('gas',t) - cexs('gas','cum0')), cgas(polydeg,'%fossil_gas%')));
 
 * Calculate cumulative production (by means of polynomial functions)
 cum_prodpp('gas',t,n) = max(0, trade_scale_gas('%fossil_gas%') *

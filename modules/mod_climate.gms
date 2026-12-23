@@ -1,4 +1,5 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/mod_climate.gms
 * Climate
 *
 * Represents the climate
@@ -11,7 +12,6 @@
 * - $setglobal cooperate_on_climate {'YES','NO'}
 * - 'YES'(default): Countries within a coalition act in cooperation
 *   'NO': Countries within a coalition act individually
-*
 *-------------------------------------------------------------------------------
 
 $ifthen %phase%=='conf'
@@ -19,37 +19,43 @@ $ifthen %phase%=='conf'
 * Check requirements
 $if set solve_climate $ifi not '%cooperate_on_climate%'=='YES' $ifi not '%cooperate_on_climate%'=='NO' $abort 'ERROR: solve_climate requires "cooperate_on_climate" to be defined as "YES" or "NO".'
 
+*-------------------------------------------------------------------------------
 $elseif %phase%=='sets'
 
 set oghg(e) 'Other GHGs' /
-c2f6 
-c6f14 
-cf4     
+c2f6
+c6f14
+cf4
 ch4
-hfc125 
-hfc134a 
+hfc125
+hfc134a
 hfc143a
 hfc227ea
-hfc23 
-hfc245fa 
-hfc32 
+hfc23
+hfc245fa
+hfc32
 hfc43-10
 n2o
 sf6
 /;
 
 set m /
-        atm 'Atmosphere'
-        upp 'Upper box'
-        low 'Deep oceans'
-      /;
+atm 'Atmosphere'
+upp 'Upper box'
+low 'Deep oceans'
+/;
+      
+alias (m,mm);
+
+set mbox(m) /atm,upp,low/;
 
 alias (m,mm);
 
-set map_e_bunk(e,ee) 'map regional and international emissions' / /;
-
 set conf /
 $if set solve_climate 'solve_climate'.'enabled'
+/;
+
+set trfoth(*) /
 /;
 
 *-------------------------------------------------------------------------------
@@ -106,8 +112,8 @@ wemi2qemi('co2') = 1;
 $elseif %phase%=='vars'
 
 positive variable TEMP(m,t,n) 'Temperature [deg C above preindustrial levels]';
-loadvarbnd(TEMP,'(m,t,n)',1,0,+inf);
-TEMP.fx(m,tfirst,n) = temp0(m);
+loadvarbnd(TEMP,'(m,t,n)',temp0(m),temp0(m),+inf);
+TEMP.fx(m,tfirst,n)$temp0(m) = temp0(m);
 
 variable TRF(t,n) 'Total radiative forcing [W/m2]';
 loadvarbnd(TRF,'(t,n)',0,-inf,+inf);
@@ -122,6 +128,10 @@ W_EMI.lo('co2',t,n) = -20;
 positive variable WCUM_EMI(e,m,t,n) 'Global stock of GHG [GTon]';
 loadvarbnd(WCUM_EMI,'(e,m,t,n)',wcum_emi0(e,m),0,+inf);
 WCUM_EMI.fx(ghg(e),m,tfirst,n)$wcum_emi0(e,m) = wcum_emi0(e,m);
+WCUM_EMI.lo('co2','atm',t,n)$tnofirst(t) = 500;
+
+variable TRF_OTHER(trfoth,t,n) 'Additionnal radiative forcings';
+loadvarbnd(TRF_OTHER,'(trfoth,t,n)',0,-10,+10);
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='eql'
@@ -157,7 +167,7 @@ eqw_emi_%clt%(ghg,t,n)$(mapn_th('%clt%'))..
 $endif.coop
 
 * Accumulation of Carbon in the atmosphere / upper box / deep oceans
-eqwcum_emi_co2_%clt%(m,t,tp1,n)$(mapn_th1('%clt%'))..
+eqwcum_emi_co2_%clt%(m,t,tp1,n)$(mapn_th1('%clt%') and mbox(m))..
                 WCUM_EMI('co2',m,tp1,n) =e= sum(mm, cmphi(mm,m) * WCUM_EMI('co2',mm,t,n))
                                             + ( tlen(t) * W_EMI('co2',t,n) )$(sameas(m,'atm'));
 
@@ -170,36 +180,29 @@ eqwcum_emi_oghg_%clt%(oghg,t,tp1,n)$(mapn_th1('%clt%'))..
 
 * Total radiative forcing
 eqrf_tot_%clt%(t,n)$(mapn_th('%clt%'))..
-                TRF(t,n) =e= sum(ghg, RF(ghg,t,n)) + rfaerosols(t)
-$iftheni.coop %cooperate_on_climate%=='YES'
-$if set mod_srm + geoeng_forcing*(wsrm(t) + sum(nn$map_clt_n('%clt%',nn), (SRM(t,nn) - SRM.l(t,nn))));
-$else.coop
-$if set mod_srm + geoeng_forcing*(wsrm(t) + (SRM(t,n) - SRM.l(t,n)))
-$endif.coop
-;
+                TRF(t,n) =e= sum(ghg, RF(ghg,t,n)) + rfaerosols(t) + sum(trfoth, TRF_OTHER(trfoth,t,n));
 
 * CO2 radiative forcing
 eqrf_co2_%clt%(t,n)$(mapn_th('%clt%'))..
-                RF('co2',t,n) =e= rfc('co2','alpha') * 
+                RF('co2',t,n) =e= rfc('co2','alpha') *
                                   (log(WCUM_EMI('co2','atm',t,n)) - log(rfc('co2','beta')));
 
 * CH4, N2O, SLF and LLF radiative forcing
 eqrf_oghg_exp_%clt%(oghg,t,n)$(mapn_th('%clt%'))..
-                RF(oghg,t,n) =e= rfc(oghg,'inter') * rfc(oghg,'fac') * 
-                                    ((rfc(oghg,'stm') * WCUM_EMI(oghg,'atm',t,n))**rfc(oghg,'ex') - 
+                RF(oghg,t,n) =e= rfc(oghg,'inter') * rfc(oghg,'fac') *
+                                    ((rfc(oghg,'stm') * WCUM_EMI(oghg,'atm',t,n))**rfc(oghg,'ex') -
                                      (rfc(oghg,'stm') * emi_preind(oghg))**rfc(oghg,'ex'));
 
 * Global temperature increase from pre-industrial levels
 eqtemp_atm_%clt%(t,tp1,n)$(mapn_th1('%clt%'))..
                 TEMP('atm',tp1,n) =e= TEMP('atm',t,n) +
-                                      tempc('sigma1') * 
-                                        (TRF(t,n) - 
+                                      tempc('sigma1') *
+                                        (TRF(t,n) -
                                          tempc('lambda') * TEMP('atm',t,n) -
                                          tempc('sigma2') * (TEMP('atm',t,n) - TEMP('low',t,n)));
 
 eqtemp_low_%clt%(t,tp1,n)$(mapn_th1('%clt%'))..
                 TEMP('low',tp1,n) =e= TEMP('low',t,n) + tempc('heat_ocean') * (TEMP('atm',t,n) - TEMP('low',t,n));
-
 
 $endif.f
 
@@ -215,12 +218,12 @@ tfixvar(WCUM_EMI,'(e,m,t,n)')
 *-------------------------------------------------------------------------------
 $elseif %phase%=='before_solve'
 
-wemi(ghg(e),t) = sum(n, Q_EMI.l(e,t,n)) / wemi2qemi(e) + sum((n,ee)$(map_e_bunk(e,ee)), W_EMI.l(ee,t,n)) / card(n);
+wemi(ghg(e),t) = sum(n, Q_EMI.l(e,t,n)) / wemi2qemi(e);
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='after_solve'
 
-wemi(ghg(e),t) = sum(n, Q_EMI.l(e,t,n)) / wemi2qemi(e) + sum((n,ee)$(map_e_bunk(e,ee)), W_EMI.l(ee,t,n)) / card(n);
+wemi(ghg(e),t) = sum(n, Q_EMI.l(e,t,n)) / wemi2qemi(e);
 
 $ifthen.f not set solve_climate
 
@@ -228,7 +231,7 @@ W_EMI.l(ghg,t,n)$(not tfix(t)) = wemi(ghg,t);
 
 loop((t,tp1)$(pre(t,tp1)),
 
-WCUM_EMI.l('co2',m,tp1,n)$(not tfix(tp1)) = sum(mm, cmphi(mm,m) * WCUM_EMI.l('co2',mm,t,n)) +
+WCUM_EMI.l('co2',m,tp1,n)$(not tfix(tp1) and mbox(m)) = sum(mm, cmphi(mm,m) * WCUM_EMI.l('co2',mm,t,n)) +
                             ( tlen(t) * wemi('co2',t) )$( sameas(m,'atm') );
 
 WCUM_EMI.l(oghg,'atm',tp1,n)$(not tfix(tp1)) = WCUM_EMI.l(oghg,'atm',t,n)*cmdec1(oghg)**tlen(t)
@@ -236,28 +239,31 @@ WCUM_EMI.l(oghg,'atm',tp1,n)$(not tfix(tp1)) = WCUM_EMI.l(oghg,'atm',t,n)*cmdec1
                                  +(1-cmdec1(oghg)**tlen(t))*wcum_emi_eq(oghg);
 );
 
+WCUM_EMI.l(ghg,m,t,n)$(WCUM_EMI.l(ghg,m,t,n) < WCUM_EMI.lo(ghg,m,t,n)) = WCUM_EMI.lo(ghg,m,t,n);
 
 RF.l('co2',t,n)$(not tfix(t)) = rfc('co2','alpha')*(log(WCUM_EMI.l('co2','atm',t,n))- log(rfc('co2','beta')));
 
 RF.l(oghg,t,n)$(not tfix(t)) = rfc(oghg,'inter')*rfc(oghg,'fac')*((rfc(oghg,'stm')*WCUM_EMI.l(oghg,'atm',t,n))**rfc(oghg,'ex')
                                         -(rfc(oghg,'stm')*emi_preind(oghg))**rfc(oghg,'ex'));
 
-TRF.l(t,n)$(not tfix(t)) = sum(ghg,RF.l(ghg,t,n)) + rfaerosols(t)
-$if set mod_srm +geoeng_forcing*W_SRM.l(t,n)
-                ;
+TRF.l(t,n)$(not tfix(t)) = sum(ghg,RF.l(ghg,t,n)) + rfaerosols(t) + sum(trfoth, TRF_OTHER.l(trfoth,t,n));
 
 loop((t,tp1)$pre(t,tp1),
-TEMP.l('atm',tp1,n)$(not tfix(tp1)) = TEMP.l('atm',t,n) + 
-                                           tempc('sigma1') * 
-                                            (TRF.l(t,n) - 
+TEMP.l('atm',tp1,n)$(not tfix(tp1)) = TEMP.l('atm',t,n) +
+                                           tempc('sigma1') *
+                                            (TRF.l(t,n) -
                                              tempc('lambda') * TEMP.l('atm',t,n) -
                                              tempc('sigma2') * (TEMP.l('atm',t,n) - TEMP.l('low',t,n)));
 
 TEMP.l('low',tp1,n)$(not tfix(tp1)) = TEMP.l('low',t,n) + tempc('heat_ocean') * (TEMP.l('atm',t,n) - TEMP.l('low',t,n));
 );
 
+* Fix temperature at levels
+TEMP.fx(mbox(m),t,n)$(not tfix(t)) = TEMP.l(m,t,n);
+
 $endif.f
 
+*-------------------------------------------------------------------------------
 $elseif %phase%=='gdx_items'
 
 * Sets
@@ -283,6 +289,7 @@ wemi2qemi
 RF
 TEMP
 TRF
+TRF_OTHER
 W_EMI
 WCUM_EMI
 

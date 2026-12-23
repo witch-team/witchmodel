@@ -1,109 +1,134 @@
 *-------------------------------------------------------------------------------
-* Economy
-* - Production and Consumption definition
-* - Top-level of the production function
-* Options:
-* --original_ssp=1 : original SSP population and GDP data
+* WITCH 6.0-ScenarioMIP - modules/core_economy.gms
+* Economy Module
+*
+* This module defines the core economic structure of the model, including:
+* - Production functions and consumption patterns
+* - Top-level nested CES production structure
+* - Capital-labor-energy aggregation
+* - Final goods and services production
+* - Economic growth dynamics
 *-------------------------------------------------------------------------------
 
-$ifthen %phase%=='sets'
+$ifthen %phase%=='conf'
 
-set g 'Goods sector' /
-    fg 'Final Good'
+$elseif %phase%=='sets'
+
+set g 'Economic goods and sectors' /
+    fg 'Final consumption goods and services'
 /;
 
 set iq 'Economy nodes' /
-    y       'Production'
-    cc      'Consumption'
-    kl      'Aggregate Capital-Labor'
-    fen     'Energy services'
-    eifen
-    en      'Energy'
-    el      'Electricity'
-    el2
-    elffren
-    elff
-    nel     'Non-electric energy'
-    nelog
-    ces_elhydro
-    ces_elnuclearback
-    ces_elintren
-    ces_elcoalwbio
-    ces_eloil
-    ces_elgas
-    ces_nelgas
+    y           'Production'
+    cc          'Consumption'
+    kl          'Aggregate Capital-Labor'
+    fen         'Energy services'
+    eifen       'Energy intensity of energy services'
+    en          'Energy'
+    el          'Electricity'
+    el2         'Electricity (secondary level)'
+    elffren     'Electricity from fossil fuels and renewables'
+    elff        'Electricity from fossil fuels'
+    elcoalbio  'Electricity from coal and biomass'
+    nel         'Non-electric energy'
+    nelog       'Non-electric energy logistics'
+    ces_elhydro     'Hydroelectric power'
+    ces_elnuclearback 'Nuclear power with backup'
+    ces_elintren    'Intermittent renewables'
+    ces_elpc        'Pulverized coal power'
+    ces_elpb        'Biomass power'
+    ces_eloil       'Oil-fired power'
+    ces_elgas       'Gas-fired power'
+    ces_nelgas      'Non-electric gas energy'
 /;
 
-set ccy(*) 'additionnal cost categories' / /;
+set ccy(*) 'additional cost categories' / /;
 
-set ssp 'SSP baseline names' / ssp1,ssp2,ssp3,ssp4,ssp5 /;
+set ssp 'Shared Socioeconomic Pathway baseline scenarios' / 
+    ssp1 'Sustainability - Taking the Green Road'
+    ssp2 'Middle of the Road' 
+    ssp3 'Regional Rivalry - A Rocky Road'
+    ssp4 'Inequality - A Road Divided'
+    ssp5 'Fossil-fueled Development - Taking the Highway'
+/;
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='include_data'
 
 * Parameters from static calibration
-parameter alpha(*,n) 'Production function shares of calibration nodes';
-parameter q0(*,n)    'Base year values of calibration nodes';
-parameter rho(*,t)     'Rho CES coefficients';
-parameter delta0(g)  'Final good depreciation';
+parameter alpha(*,t,n)  'Share parameters for CES production functions';
+parameter q0(*,t,n)     'Initial calibrated quantities for each node';
+parameter rho(*,t)      'Elasticity parameters for CES functions (rho = (1-sigma)/sigma)';
+parameter delta0(g)     'Annual depreciation rate of final consumption goods';
 
+* Load calibration parameters from GDX file if calibgdx is set
 $ifthen.cg set calibgdx
 $gdxin '%calibgdx%'
-$loaddc alpha q0 delta0 
+$loaddc alpha q0 delta0
 $load rho
 $gdxin
 $endif.cg
 
-parameter ykali(t,n) 'GDP for the dynamic calibration [T$]';
-load_from_ssp(ykali,'t,n',%baseline%,baseline)
+* Load historical validation data from World Development Indicators
+$gdxin %datapath%data_validation
+parameter ykali_valid_wdi_ppp_2021(t,n) "Historical GDP-PPP data from WDI [Trillion USD2021/year]";
+parameter ykali_valid_wdi_cst_2015(t,n) "Historical GDP-MER data from WDI [Trillion USD2015/year]";
+parameter gdp_deflator(*) "Historical US-based GDP deflator data from WDI [unitless]";
+parameter l_valid(t,n) "Historical population data from WDI [Million people]";
+parameter i_valid(*,t,n) "Historical investment data from WDI [Trillion USD/year]";
+$loaddc ykali_valid_wdi_ppp_2021 ykali_valid_wdi_cst_2015 
+$loaddc l_valid=l_valid_wdi i_valid=i_valid_wdi gdp_deflator=gdp_deflator_valid_wdi
+$gdxin
 
+parameter mer2ppp(t,n) 'Conversion ratio from MER to PPP [unitless]';
+mer2ppp(t,n)$(year(t) le 2020) = ykali_valid_wdi_ppp_2021(t,n) / ykali_valid_wdi_cst_2015(t,n) *
+                                 gdp_deflator('2015') / gdp_deflator('2021');
+mer2ppp(t,n)$(year(t) gt 2020) = valuein(2020, mer2ppp(tt,n));
+
+* Load baseline GDP and population data from SSP scenario
+parameter ykali_ppp_2010(t,n) 'SSP GDP projectionn [Trillion USD_PPP_2010/year]';
+parameter ykali(t,n) 'GDP for the dynamic calibration [Trillion USD_MER_2005/year]';
 parameter l(t,n) 'Population [million people]';
+load_from_ssp(ykali_ppp_2010,'t,n',%baseline%,baseline)
+ykali(t,n) = ykali_ppp_2010(t,n) / mer2ppp(t,n) / gdp_deflator('2010');
 load_from_ssp(l,'t,n',%baseline%,baseline)
 
-parameter gdppc_kali(t,n) 'GDP per capita used for calibration [MER]';
+* Calculate GDP per capita in market exchange rates (MER)
+parameter gdppc_kali(t,n) 'GDP per capita used for calibration [USD/person]';
 gdppc_kali(t,n) = ykali(t,n) / l(t,n) * 1e6;
 
-* Adjust population and GDP data until present to historical values maintaining GDP per capita growth
-$ifthen.vd not set original_ssp
+* Adjust historical population and GDP data up to 2020 using World Development Indicators,
+* while preserving the projected growth rates from SSP scenarios after 2020
 
-$gdxin %datapath%data_validation
-parameter ykali_valid(t,n), l_valid(t,n);
-$loaddc ykali_valid=ykali_valid_wdi l_valid=l_valid_wdi
-parameter i_valid(*,t,n);
-$loaddc i_valid=i_valid_wdi
-$gdxin
-
-parameter lrate(t,n);
-parameter gdppcrate(t,n);
+* Calculate growth rates from SSP scenario
+parameter lrate(t,n) "Population growth rate from SSP";
+parameter gdppcrate(t,n) "GDP per capita growth rate from SSP";
 
 loop((t,tp1)$(pre(t,tp1)),
-  lrate(tp1,n) = l(tp1,n) / l(t,n);
-  gdppcrate(tp1,n) =  gdppc_kali(tp1,n) / gdppc_kali(t,n);
+    lrate(tp1,n) = l(tp1,n) / l(t,n);
+    gdppcrate(tp1,n) = gdppc_kali(tp1,n) / gdppc_kali(t,n);
 );
 
-l(t,n)$(year(t) le 2015) = l_valid(t,n);
-gdppc_kali(t,n)$(year(t) le 2015) = ykali_valid(t,n) / l_valid(t,n) * 1e6;
+* Replace values up to 2020 with historical data
+l(t,n)$(year(t) le 2020) = l_valid(t,n);
+gdppc_kali(t,n)$(year(t) le 2020) = ykali_valid_wdi_cst_2015(t,n) / 
+                                    gdp_deflator('2015') / 
+                                    l_valid(t,n) * 1e6;
 
-loop((t,tp1)$(pre(t,tp1) and (year(tp1) gt 2015)),
-  l(tp1,n) = l(t,n) * lrate(tp1,n);
-  gdppc_kali(tp1,n) = gdppc_kali(t,n) * gdppcrate(tp1,n);
+* Project forward after 2020 using SSP growth rates
+loop((t,tp1)$(pre(t,tp1) and (year(t) ge 2020)),
+    l(tp1,n) = l(t,n) * lrate(tp1,n);
+    gdppc_kali(tp1,n) = gdppc_kali(t,n) * gdppcrate(tp1,n);
 );
 
-$endif.vd
+* Calculate total GDP from per capita GDP and population
+ykali(t,n) = gdppc_kali(t,n) * l(t,n) * 1e-6;
 
-ykali(t,n) = gdppc_kali(t,n) * l(t,n) / 1e6;
-
-* Conversion factors between PPP and MER
-$gdxin %datapath%data_baseline
-parameter ppp2mer(t,n) 'ratio to convert PPP to MER';
-$loaddc ppp2mer
-$gdxin
-parameter mer2ppp(t,n) 'ratio to convert MER to PPP';
-mer2ppp(t,n) = 1 / ppp2mer(t,n);
-
-* TFP
-parameter tfpy(t,n) 'Total Factor Productivity';
-parameter tfpn(t,n) 'Total Factor Productivity on energy';
+* Total Factor Productivity parameters
+parameter
+    tfpy(t,n) 'Total Factor Productivity for output [unitless]'
+    tfpn(t,n) 'Total Factor Productivity for energy inputs [unitless]'
+;
 
 $ifthen.tg set tfpgdx
 $gdxin '%tfpgdx%'
@@ -111,38 +136,46 @@ $loaddc tfpy tfpn
 $gdxin
 $endif.tg
 
+* Stores the shadow price (marginal value) of the production equation constraint,
+* representing the marginal cost of producing one more unit of output
 parameter m_eqq_y(t,n) 'Marginal value of the production equation';
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='compute_data'
 
-parameter delta(g);
+parameter delta(g) 'Annual capital depreciation rate by good';
 delta(g) = delta0(g);
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='vars'
 
-positive variable K(g,t,n) 'Capital for production [T$]';
+positive variable K(g,t,n) 'Capital stock [T$/year]';
 loadvarbnd(K,'(g,t,n)',1e-5,1e-6,400);
-K.fx('fg',tfirst,n) = q0('k',n);
+* Fix capital in calibration years to match historical data
+K.fx('fg',tcalib,n) = q0('k',tcalib,n);
+* Ensure upper bound equals lower bound in calibration years
+K.up(g,tcalib,n) = K.lo(g,tcalib,n);
 
-positive variable Q(iq,t,n) 'Upper CES tree nodes [T$]';
+positive variable Q(iq,t,n) 'Upper CES tree nodes [T$/year]';
 loadvarbnd(Q,'(iq,t,n)',1e-5,1e-8,1e5);
-Q.l('eifen',t,n) = Q.l('fen',t,n);
-* final good consumption lower bounded to 5% of the 2005 GDP to
-* povide the solver for a realistic trust interval
-* (Relax it if lower consumption levels are needed).
-Q.lo('cc',t,n) = 0.01 * ykali(tfirst,n);
-Q.l('kl',t,n) = NA; # not determined by the model
 
-positive variable I(g,t,n) 'Investments in goods [T$]';
+* Initialize energy input node to match final energy value
+Q.l('eifen',t,n) = Q.l('fen',t,n);
+
+* Set minimum consumption level to 1% of initial GDP
+* This provides a realistic lower bound for the solver
+* Can be relaxed if needed for specific scenarios
+Q.lo('cc',t,n) = 0.01 * ykali(tfirst,n);
+
+positive variable I(g,t,n) 'Investment in capital goods [T$/year]';
 loadvarbnd(I,'(g,t,n)',1e-5,1e-8,100);
 
-variable COST_Y(ccy,t,n) 'Additionnal costs from modules [T$]';
+variable COST_Y(ccy,t,n) 'Additional costs from modules subtracted from production [T$/year]';
 loadvarbnd(COST_Y,'(ccy,t,n)',0,0,+1e6);
 
-* BAU data
-variable BAU_Q(iq,t,n);
+* Business-as-usual (BAU) scenario data loaded from external GDX file
+* Contains baseline values for production quantities Q across all nodes, time periods and regions
+variable BAU_Q(iq,t,n) 'BAU production quantities from baseline scenario [T$/year]';
 execute_load '%baugdx%', BAU_Q=Q;
 
 *-------------------------------------------------------------------------------
@@ -150,54 +183,69 @@ $elseif %phase%=='eql'
 
 eqk_%clt%
 eqq_cc_%clt%
+eqkl_%clt%
 eqq_fen_%clt%
 eqq_y_%clt%
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='eqs'
 
-* Production
+* Annual production equation
+* Calculates total economic output (GDP) as:
+* - CES production function of capital-labor and energy inputs
+* - Adjusted for climate damages (if enabled) 
+* - Net of energy system costs, emissions costs, carbon taxes and other costs
 eqq_y_%clt%(t,n)$(mapn_th('%clt%'))..
 
-    Q('y',t,n) =e= ces('y', 'kl', tfpy(t,n)*cobb('kl', 'k', K('fg',t,n), 'l',l(t,n)), 'fen', Q('fen',t,n))
-                   ## Climate feedback on economy
-$if set damage_feedback / OMEGA(t,n)
-                   ## Net cost of Primary and Secondary Energy Sources
+    Q('y',t,n) =e= ces('y', 'kl', tfpy(t,n) * Q('kl',t,n), 'fen', Q('fen',t,n))
+                   ## Climate feedback on economy (optional)
+$if set dmg_feedback / OMEGA(t,n)
+                   ## Subtract energy system costs
                    - sum(fuel, COST_FUEL(fuel,t,n))
-                   ## GHG emissions costs (co2 for nip, emac for abat mac, sink)
+                   ## Subtract emissions costs (CO2 pricing, MAC curves, sinks)
                    - sum(cce, COST_EMI(cce,t,n))
-                   ## Carbon tax
-                   - sum(ghg, ctax(ghg,t,n) * (Q_EMI(ghg,t,n) - Q_EMI.l(ghg,t,n)))
-                   ## Additionnal costs on gross product
+                   ## Subtract carbon tax payments
+                   - sum(e_tax, ctax(e_tax,t,n) * (Q_EMI(e_tax,t,n) - Q_EMI.l(e_tax,t,n)))
+                   ## Subtract additional costs on gross product
                    - sum(ccy, COST_Y(ccy,t,n))
 ;
 
-* Consumption
+* Annual consumption equation
+* Calculates consumption as GDP minus all investment and operating costs:
+* - Investment in final goods and adaptation
+* - R&D investments (with crowding out effect)
+* - Energy technology investments (power plants, grid, extraction)
+* - Operating & maintenance costs for energy system
+* - Additional technology costs (penalties, learning costs etc)
 eqq_cc_%clt%(t,tp1,n)$(mapn_th1_last('%clt%'))..
     Q('cc',t,n) =e= Q('y',t,n)
-                    ## Investments in goods g (final good, adaptation)
-                    -sum(g, I(g,t,n))
-                    ## Investments in r&d
-                    -sum(rd, I_RD(rd,t,n)) * rd_crowd_out
-                    ## Investments in energy technlogies
-                    -sum(jinv, I_EN(jinv,t,n))
-                     ## Investments in grid infrastructures
-                    - I_EN_GRID(t,n)
-                    ## Investments in extraction sector
-                    -sum(extract(f), I_OUT(f,t,n))
-                    ## O&M for energy technlogies
-                    -sum(jreal, oem(jreal,t,n) * K_EN(jreal,t,n))
-                    ## O&M for extraction
-                    -sum(extract(f), oem_ex(f) * Q_OUT(f,t,n))
-                    ## Energy technology penalty costs
-                    -sum(jpenalty(j), COST_EN(j,t,n))
+                    ## Investment costs
+                    - sum(g, I(g,t,n))                      # Final goods & adaptation
+                    - sum(rd, I_RD(rd,t,n)) * rd_crowd_out # R&D with crowding out
+                    - sum(jinv, I_EN(jinv,t,n))            # Energy technologies
+                    - I_EN_GRID(t,n)                       # Grid infrastructure
+                    - sum(extract(f), I_OUT(f,t,n))        # Resource extraction
+                    ## Operating costs
+                    - sum(jreal, oem(jreal,t,n) * K_EN(jreal,t,n))  # Energy O&M
+                    - sum(extract(f), oem_ex(f) * Q_OUT(f,t,n))     # Extraction O&M
+                    ## Other costs
+                    - sum(jpenalty(j), COST_EN(j,t,n))     # Additional tech costs
 ;
 
-* Capital accumulation
+* Capital-Labor aggregate production function
+* Combines capital and labor inputs using a Cobb-Douglas function
+eqkl_%clt%(t,n)$(mapn_th('%clt%'))..
+    Q('kl',t,n) =e= cobb('kl', 'k', K('fg',t,n), 'l', l(t,n));
+
+* Capital accumulation equation
+* Tracks capital stock over time accounting for depreciation and new investment
+* K(t+1) = K(t)*(1-δ)^Δt + Δt*I(t)
 eqk_%clt%(g,t,tp1,n)$mapn_th1('%clt%')..
     K(g,tp1,n) =e= K(g,t,n)*(1-delta(g))**tlen(t) + tlen(t) * I(g,t,n);
 
-* Energy services
+* Energy services production function 
+* Combines energy R&D capital and energy inputs using CES function
+* Includes total factor productivity for energy (tfpn)
 eqq_fen_%clt%(t,n)$(mapn_th('%clt%'))..
     Q('fen',t,n) =e= ces('fen', 'krd_en', K_RD('en',t,n), 'en', tfpn(t,n) * Q('en',t,n));
 
@@ -217,19 +265,32 @@ tfixpar(m_eqq_y,'(t,n)')
 *-------------------------------------------------------------------------------
 $elseif %phase%=='summary report'
 
-Parameters
-  interest_rate(t,n) 'Interest rate (instantaneous short-term rates)'
-  interest_rate30yrs(t,n) 'Interest rate average over 30 years for long-term calculations'
-;
+Parameter interest_rate(t,n) 'Interest rate (instantaneous short-term rates)';
 
-interest_rate(t,n)= q0('y',n) * (
-    alpha('kl',n) * (tfpy(t,n) * (K.l('fg',t,n)/q0('k',n))**alpha('k',n)*(l(t,n)/q0('l',n))**alpha('l',n))**rho('y',t)+
-    alpha('fen',n) * (Q.l('fen',t,n)/q0('fen',n))**rho('y',t))**(1/rho('y',t)-1)*
-    alpha('kl',n) * (tfpy(t,n) * (K.l('fg',t,n)/q0('k',n))**alpha('k',n)*(l(t,n)/q0('l',n))**alpha('l',n))**(rho('y',t)-1)*
-    tfpy(t,n) * alpha('k',n) * (K.l('fg',t,n)/q0('k',n)) **(alpha('k',n)-1)*(l(t,n)/q0('l',n)) ** alpha('l',n) *
-    1 / q0('k', n)
+* Calculate interest rate based on marginal product of capital
+* First compute output elasticity wrt capital from CES production function
+* Then subtract depreciation to get net return
+interest_rate(t,n) = 
+    # Marginal product of capital
+    q0('y',t,n) * (
+        * CES aggregation of capital-labor and energy services
+        alpha('kl',t,n) * (tfpy(t,n) * (K.l('fg',t,n)/q0('k',t,n))**alpha('k',t,n) * 
+                                      (l(t,n)/q0('l',t,n))**alpha('l',t,n))**rho('y',t) +
+        alpha('fen',t,n) * (Q.l('fen',t,n)/q0('fen',t,n))**rho('y',t)
+    )**(1/rho('y',t)-1) *
+    
+    # Derivative wrt capital input
+    alpha('kl',t,n) * (tfpy(t,n) * (K.l('fg',t,n)/q0('k',t,n))**alpha('k',t,n) * 
+                                  (l(t,n)/q0('l',t,n))**alpha('l',t,n))**(rho('y',t)-1) *
+    tfpy(t,n) * alpha('k',t,n) * (K.l('fg',t,n)/q0('k',t,n))**(alpha('k',t,n)-1) * 
+    (l(t,n)/q0('l',t,n))**alpha('l',t,n) * (1 / q0('k',t,n))
+
+    # Apply climate damage factor if solving with damages
 $if set solve_damage  / OMEGA.l(t,n)
-    - (1 - (1 - delta('fg')) ** tlen(t)) / tlen(t);
+
+    # Subtract depreciation rate
+    - (1 - (1 - delta('fg'))**tlen(t)) / tlen(t)
+;
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='gdx_items'
@@ -242,10 +303,10 @@ iq
 alpha
 delta
 delta0
+gdp_deflator
 l
 mer2ppp
 m_eqq_y
-ppp2mer
 q0
 rho
 tfpn

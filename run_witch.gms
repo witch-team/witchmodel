@@ -1,4 +1,10 @@
-$title WITCH 5.2.0
+*-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - run_witch.gms
+* Main program: configure, solve and report a WITCH run
+*-------------------------------------------------------------------------------
+
+$setglobal modelversion "WITCH 6.0-ScenarioMIP"
+$title $modelversion
 $if set debug $setglobal verbose
 $if not set verbose $offlisting
 $offdigit
@@ -22,11 +28,12 @@ $setglobal n witch17
 
 * Data path suffix
 $setglobal datapathext '%n%'
+$if set stochastic $setglobal datapathext '%n%_%stochastic%'
 
 * Location of the data gdx files
 $setglobal datapath 'data_%datapathext%/'
 $if not exist '%datapath%n.inc'
-$error '%datapath% does not exist or is corrupted' 
+$error '%datapath% does not exist or is corrupted'
 
 * BASELINE SETUP
 
@@ -61,7 +68,7 @@ $setglobal baugdx '%datapath%results_%baseline%_calib'
 * Don't solve the models
 *$setglobal nosolve
 * Solve only one region
-*$setglobal only_solve c_usa
+*$setglobal onlysolve c_usa
 
 * OUTPUT SETUP
 
@@ -75,6 +82,8 @@ $setglobal outgdx results_%nameout%
 $ifthen.cb set calibration
 $setglobal nameout '%baseline%_calib'
 $setglobal outgdx '%datapath%results_%baseline%_calib'
+$setglobal rerun 10
+$setglobal admm_inertia 0.2
 $ifthen.s2 %baseline%=='ssp2'
 $setglobal static_calibration
 $setglobal startgdx '%datapath%data_startvar'
@@ -103,10 +112,14 @@ $endif.cb
 * Enable feedback
 *$setglobal damage_feedback
 
-* Toggle adaptation
-*$setglobal adaptation 'YES'
+$if set gdxfix $setglobal fixgdx '%gdxfix%'
+$if set gdxout $setglobal outgdx '%gdxout%'
 
+* Enable water module
+$setglobal mod_water
 
+* Enable Air quality module
+$setglobal mod_airquality
 
 *-------------------------------------------------------------------------------
 * DIRECTORY FOR OUTPUT [default = current directory]
@@ -125,6 +138,9 @@ $endif
 *-------------------------------------------------------------------------------
 
 $batinclude modules 'conf'
+
+$batinclude 'report' txtheader
+
 $include 'macros'
 $batinclude modules 'sets'
 $batinclude modules 'include_data'
@@ -142,6 +158,8 @@ $batinclude modules 'finalize'
 
 $batinclude modules 'summary_report'
 
-$include 'post/gdx'
+$include 'algo/write_gdx'
+
+$batinclude 'report' txtfooter
 
 $show

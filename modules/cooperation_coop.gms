@@ -1,9 +1,9 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/cooperation_coop.gms
 * Cooperative Setup
 *
 * Defines a world coalition, or Grand coalition.
 * All regions belongs to one coalition
-*
 *-------------------------------------------------------------------------------
 
 $ifthen %phase%=='conf'
@@ -36,9 +36,6 @@ set conf /
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='policy'
-
-negishi_coop('c_world',n)=no;
-$if not set utilitarian negishi_coop('c_world',n)=yes;
 
 rd_cooperation(rd,'c_world')=no;
 $if set cooperate_on_rd rd_cooperation(rd,'c_world')=yes;

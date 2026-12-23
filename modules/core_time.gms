@@ -1,4 +1,5 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/core_time.gms
 * Time
 * - Temporal structure
 * - Fixed time periods
@@ -14,11 +15,16 @@ $if %baseline%=='ssp3' $setglobal fixgdx '%datapath%results_ssp2_calib'
 $if %baseline%=='ssp4' $setglobal fixgdx '%datapath%results_ssp2_calib'
 $if %baseline%=='ssp5' $setglobal fixgdx '%datapath%results_ssp2_calib'
 $if %baseline%=='ssp2' $if not %policy%=='bau' $setglobal fixgdx '%datapath%results_ssp2_calib'
-$if set fixgdx $if not set tfix $setglobal tfix 3
+$if set fixgdx $if not set tfix $setglobal tfix 4
 $endif.nofx
 
 * Value in a specific year (use tt instead of t, not working in equations)
+$ifthen.x not set stochastic 
 $macro valuein(takeyear, expr) (smax(tt$(year(tt) eq &takeyear), &expr))
+$endif.x
+
+* Max calibration year
+$setglobal last_year_calib 2020
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='sets'
@@ -29,6 +35,8 @@ sets
     tnofirst(t) 'All nodes except the first time period node'
     tlast(t)    'Last time period nodes'
     tnolast(t)  'All nodes except the last time period nodes'
+    tcalib(t)   'Calibration time periods'
+    tproj(t)    'Projections time periods'
 ;
 singleton set tfirst(t)   'First time period node';
 alias(t,tt,ttt,tp1,ttp1,tp2,tm1,tm2);
@@ -44,6 +52,10 @@ parameter tlen(t) 'Length of time period [years]';
 scalar yeoh 'year end of time horizon';
 
 $include %datapath%/time.inc
+
+* tcalib
+tcalib(t) = yes$(year(t) le %last_year_calib%);
+tproj(t) = yes$(year(t) gt %last_year_calib%);
 
 * tfirst and tlast over time
 tfirst(t) = yes$(tperiod(t) eq smin(tt,tperiod(tt)));
@@ -102,7 +114,9 @@ $elseif %phase%=='vars'
 
 variable PROB(t) 'Probability of all states of the world';
 
+$ifthen.det not set stochastic
 PROB.fx(t) = 1;
+$endif.det
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='gdx_items'

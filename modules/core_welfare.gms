@@ -1,21 +1,20 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/core_welfare.gms
 * Welfare
 *-------------------------------------------------------------------------------
 
 $ifthen %phase%=='conf'
 
 * Default option: utilitarian, gamma=0
-* [if utilitarian not set, negishi weigths are used]
 $setglobal utilitarian
 $setglobal gamma 0
 $setglobal eta 0.66
 $setglobal srtp 1
+* If utilitarian not set, negishi weigths are used
+$if not set utilitarian $setglobal negishi
 
 *-------------------------------------------------------------------------------
 $elseif %phase%=='sets'
-
-set negishi_coop(clt,n);
-negishi_coop(clt,n)=no;
 
 $setglobal welfare_order 'tn'
 
@@ -62,7 +61,7 @@ equtility_%clt%..
     UTILITY =e=
 
 * Negishi SWF
-$ifthen.neg not set utilitarian
+$ifthen.neg set negishi
                 sum((t,tp1,n)$(mapn_th1_last('%clt%')),
                    w_negishi(t,n) * PROB(t) * stpf(t) * l(t,n) * 
                    ((Q('CC',t,n) / l(t,n))**(1 - eta) - 1) / (1 - eta)
@@ -102,6 +101,19 @@ $elseif.tnnt %welfare_order%=='nt'
 $endif.tnnt
 $endif.neg
 
+$ifthen.s set stochastic
+$ifthen.tnnt %welfare_order%=='tsn'
+                ((sum(t$((tperiod(t) lt t_resolution_one) and (year(t) le yeoh)), stpf(t) / 
+                  sum(ttt$(year(ttt) le yeoh),stpf(ttt) * PROB(ttt)) * 
+                  (sum(n$mapn('%clt%'), l(t,n) / sum(nn$mapnn('%clt%'), l(t,nn)) *
+                    (Q('CC',t,n) / l(t,n))**(1 - gamma)))**((1 - eta)/(1 - gamma)))) +
+                  (sum(t$(branch_node(t, 'branch_1') and (year(t) le yeoh)), stpf(t) / sum(ttt$(year(ttt) le yeoh), stpf(ttt) * PROB(ttt)) *
+                  (sum(tt$(year(tt) eq year(t)), PROB(tt) * 
+                  sum(n$mapn('%clt%'), l(tt,n) / sum(nn$mapnn('%clt%'),l(tt,nn)) * 
+                  (Q('CC',tt,n) / l(tt,n))**(1 - gamma))**((1 - rra)/(1 - gamma))))**((1 - eta) / (1 - rra))))
+                )**(1 / (1 - eta)) * 1e6  
+$endif.tnnt
+$endif.s
 
 ;
 
@@ -142,9 +154,6 @@ utility_cebge_pc_regional(n) = utility_cebge_regional(n) /
 
 $elseif %phase%=='gdx_items'
 
-* Sets
-negishi_coop
-
 * Parameters
 eta
 gamma
@@ -154,7 +163,6 @@ utility_cebge_global
 utility_cebge_pc_global
 utility_cebge_pc_regional
 utility_cebge_regional
-w_negishi
 
 * Variables
 UTILITY

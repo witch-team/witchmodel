@@ -1,6 +1,8 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - algo/conv.gms
 * Convergence algorithm
 *-------------------------------------------------------------------------------
+
 $set phase %1
 
 *-------------------------------------------------------------------------------
@@ -12,8 +14,10 @@ parameters allerr(run,siter,*) 'error over iteration'
 parameter price_iter(run,siter,*,t)  "Price accross iteration";
 parameter delta_price(run,siter,*,t) "Step price";
 
-parameters allrho_admm(run,siter,*,t) 'rho value of the ADMM algorithm over iteration';
-parameters allerr_admm(run,siter,*,t) 'error values algorithm over iteration by t';
+set clt_infes(clt)      'Infeasible coalitions of the current iteration'
+    clt_infes_prev(clt) 'Infeasible coalitions of the previous iteration';
+scalar nb_infes_repeat 'Consecutive repeats of the same infeasible coalitions'
+    / 0 /;
 
 set mkt(*) 'market collector';
 mkt(c_mkt) = yes;
@@ -29,7 +33,7 @@ trading_t(mkt,t,n)$(tfix(t))=no;
 
 * Period to evaluate the convergence of markets (oil, c_mkt, co2) and negishi weights
 set tcheck(t);
-tcheck(t) = yes$(year(t) le yeoh and year(t) le 2100);
+tcheck(t) = yes$(not tfix(t) and tproj(t) and year(t) le yeoh and year(t) le 2100);
 
 parameter mbalance(run,siter,*,t)     "Balance of the market"
           trust_region(run,siter,*,t) "Maximal value on the absolute value of step price" ;
@@ -49,13 +53,6 @@ parameter mbalance_rhs(run,siter,*,t),
           do_bissection(run,siter,*,t);
 
 do_bissection(run,siter,mkt,t) = no;
-
-* COALITION CODE
-parameter w_negishi(t,n),
-          w_negishi_iter(run,siter,t,n);
-w_negishi(t,n)$(sum(clt$(map_clt_n(clt,n) and negishi_coop(clt,n)),1) eq 0) = 1;
-w_negishi(t,n)$(sum(clt$(map_clt_n(clt,n) and negishi_coop(clt,n)),1) eq 1) = ((Q.l('CC',t,n)/l(t,n))**(eta))/(sum((nn,clt)$(map_clt_n(clt,n) and map_clt_n(clt,nn)),(Q.l('cc',t,nn)/l(t,nn))**(eta)));
-w_negishi_iter(run,siter,t,n)$(ord(siter) eq 1)= w_negishi(t,n);
 
 parameter m_consumption(t,clt);
 parameter m_eqq_cc(t,tp1,n),
@@ -105,18 +102,6 @@ delta_price(run,siter,c_mkt,t)$(not tfix(t)) = (sum(clt$internal_clt(c_mkt,clt),
 );
 
 *-------------------------------------------------------------------------------
-$elseif.a %phase%=='negishi_weights'
-
-loop((t,n),
-  if(sum(clt$(map_clt_n(clt,n) and negishi_coop(clt,n)),1) eq 0,
-    w_negishi(t,n) = 1;
-  else
-    w_negishi(t,n) = ((Q.l('CC',t,n)/l(t,n))**(eta)) / sum((nn,clt)$(map_clt_n(clt,n) and map_clt_n(clt,nn)),(Q.l('cc',t,nn)/l(t,nn))**(eta))
-  )
-);
-w_negishi_iter(run,siter+1,t,n) = w_negishi(t,n);
-
-*-------------------------------------------------------------------------------
 $elseif.a %phase%=='check_convergence'
 
 * Relative variation in investments
@@ -141,7 +126,7 @@ allerr(run,siter,'pes') = 100 * sum((t,f,n)$(tcheck(t)), abs(COST_FUEL.l(f,t,n)-
 * External markets [market between coalitions]
 * Variation in cost of oil
 * expressed in terms of [% of total level of consumption].
-errtrade('oil',tcheck(t)) = sum(n$trading_t('oil',t,n), Q_FUEL.l('oil',t,n) - Q_OUT.l('oil',t,n));
+errtrade('oil',tcheck(t)) = sum(n$trading_t('oil',t,n), Q_FUEL.l('oil',t,n) + sum(jbunk,BUNK_FUEL.l(jbunk,'oil',t,n)) - Q_OUT.l('oil',t,n));
 allerr(run,siter,'oil')$(external('oil')) = 100 * sum(tcheck(t)$(sum(n$(trading_t('oil',t,n)),1)>0),
                                                  abs(errtrade('oil',t)) * FPRICE.l('oil',t)
                                                  ) / (sum((tcheck(t),n)$(trading_t('oil',t,n)),Q.l('CC',t,n)) + 1e-5);
@@ -159,16 +144,11 @@ allerr(run,siter,c_mkt)$(external(c_mkt)) = 100 * sum(tcheck(t)$(sum(n$(trading_
 allerr(run,siter,c_mkt)$(internal(c_mkt)) = 100 * sum(tcheck(t)$(sum(n$(trading_t(c_mkt,t,n)),1)>0), div0(abs(delta_price(run,siter,c_mkt,t)),CPRICE.l(c_mkt,t)));
 allerr(run,siter,f_mkt)$(internal(f_mkt)) = 100 * sum(tcheck(t)$(sum(n$(trading_t(f_mkt,t,n)),1)>0), div0(abs(delta_price(run,siter,f_mkt,t)),FPRICE.l(f_mkt,t)));
 
-* Excess permits of CO2
-* expressed in terms of [% of total of allowed emission].
-if(sum((c_mkt,t,n)$trading_t(c_mkt,t,n),1),
-  allerr(run,siter, 'co2') = 100 * sum((tcheck(t),c_mkt), abs(errtrade(c_mkt,t))) /
-                               sum((tcheck(t),n,c_mkt)$trading_t(c_mkt,t,n),emi_cap(t,n))
+* Excess permits of CO2 [GtCe]
+if(sum((c_mkt,t,n)$(trading_t(c_mkt,t,n) and tcheck(t)),1),
+  allerr(run,siter, 'co2') = sum((tcheck(t),c_mkt), abs(errtrade(c_mkt,t))) /
+                             sum((tcheck(t),c_mkt)$(sum(n$trading_t(c_mkt,t,n),1) > 0),1);
 );
-
-* Relative variation in Negishi weigths
-* expressed in terms of [% of last seen value].
-allerr(run,siter,'wgt') = 100 * sum((tcheck(t), n)$w_negishi_iter(run,siter+1, t, n), abs(w_negishi_iter(run,siter+1, t, n) - w_negishi_iter(run,siter, t, n)) / w_negishi_iter(run,siter+1, t, n));
 
 *-------------------------------------------------------------------------------
 $elseif.a %phase%=='external_markets'
@@ -192,14 +172,16 @@ $elseif.a %phase%=='update_price'
 * Update fuel price
 loop(f_mkt,
   if ( (ord(siter) eq 1) and external(f_mkt),
-    FPRICE.l(f_mkt,t)$(do_price_eq(run,siter,f_mkt,t) and (not tfix(t))) = FPRICE.l(f_mkt,t) + delta_price(run,siter,f_mkt,t);
-    FPRICE.l(f_mkt,t)$((not do_price_eq(run,siter,f_mkt,t)) and (not tfix(t)))= price_iter(run,siter,f_mkt,t)+sign(mbalance(run,siter,f_mkt,t))*0.05*price_iter(run,siter,f_mkt,t);
+    FPRICE.l(f_mkt,t)$(do_price_eq(run,siter,f_mkt,t) and (not tfix(t)) and sum(n,trading_t(f_mkt,t,n))) = FPRICE.l(f_mkt,t) + delta_price(run,siter,f_mkt,t);
+    FPRICE.l(f_mkt,t)$((not do_price_eq(run,siter,f_mkt,t)) and (not tfix(t)) and sum(n,trading_t(f_mkt,t,n)))= price_iter(run,siter,f_mkt,t)+sign(mbalance(run,siter,f_mkt,t))*0.05*price_iter(run,siter,f_mkt,t);
     trust_region(run,siter,f_mkt,t)$(not tfix(t)) = abs(0.05 * price_iter(run,siter,f_mkt,t));
   else
-    FPRICE.l(f_mkt,t)$(not tfix(t)) = price_iter(run,siter,f_mkt,t) + delta_price(run,siter,f_mkt,t);
+    FPRICE.l(f_mkt,t)$(not tfix(t) and sum(n,trading_t(f_mkt,t,n))) = price_iter(run,siter,f_mkt,t) + delta_price(run,siter,f_mkt,t);
+    # Over-relaxation to avoid price oscillations
+    #FPRICE.l(f_mkt,t) = 0.80 * FPRICE.l(f_mkt,t) + (1 - 0.20) * price_iter(run,siter,f_mkt,t));
   );
-  FPRICE.l(f_mkt,t)$((sum(n$trading_t(f_mkt,t,n),1) eq 0) and (not tfix(t))) = 0;
-  price_iter(run,siter+1,f_mkt,t) = FPRICE.l(f_mkt,t);
+  FPRICE.l(f_mkt,t)$((sum(n$trading_t(f_mkt,t,n),1) eq 0) and (not tcalib(t)) and (not tfix(t))) = 0;
+  price_iter(run,siter + 1,f_mkt,t) = FPRICE.l(f_mkt,t);
 );
 
 * Update permit price
@@ -215,6 +197,66 @@ loop(c_mkt,
   price_iter(run,siter+1,c_mkt,t) = CPRICE.l(c_mkt,t);
 );
 
+*-------------------------------------------------------------------------------
+$elseif.a %phase%=='check_stuck'
+
+* Abort when the same coalitions stay infeasible. Count the iterations in
+* which the set of infeasible coalitions is non-empty and equal to the
+* previous iteration's, and abort after %max_infes_repeat% of them
+* (--max_infes_repeat).
+* The last iterate stays in all_data_temp_%nameout%.gdx (report gdxtemp).
+* No results file is written, so the runs that read it (a make chain) do
+* not start.
+clt_infes(clt) = yes$(solrep(clt,'modelstat') eq %modelStat.infeasible%
+    or solrep(clt,'modelstat') eq %modelStat.locallyInfeasible%
+    or solrep(clt,'modelstat') eq %modelStat.intermediateInfeasible%);
+if(ord(siter) eq 1,
+  clt_infes_prev(clt) = no;
+  nb_infes_repeat = 0;
+);
+if((card(clt_infes) gt 0)
+    and (sum(clt$(clt_infes(clt) xor clt_infes_prev(clt)), 1) eq 0),
+  nb_infes_repeat = nb_infes_repeat + 1;
+else
+  nb_infes_repeat = 0;
+);
+clt_infes_prev(clt) = clt_infes(clt);
+
+if(nb_infes_repeat ge %max_infes_repeat%,
+  put errdat;
+  put '> Aborted: the same ', card(clt_infes):0:0,
+      ' coalition(s) infeasible in ', (nb_infes_repeat + 1):0:0,
+      ' consecutive iterations' /;
+  loop(clt_infes(clt), put '>   ', clt.tl /;);
+  putclose errdat;
+  abort 'Same coalitions infeasible in consecutive iterations, see errors file';
+);
+
+*-------------------------------------------------------------------------------
+$elseif.a %phase%=='gdx_items'
+
+all_feasible
+all_optimal
+nb_clt_infes
+nb_clt_noopt
+nb_tot_infes
+allerr
+allinfoiter
+delta_price
+errtrade
+infoiter
+irep
+iterrep
+m_consumption
+mbalance
+mprofit
+price_iter
+solrep
+tcheck
+timer
+trust_region
+
 $endif.a
 
+$if set negishi $batinclude algo/conv_negishi %phase%
 $batinclude algo/conv_%algo% %phase%

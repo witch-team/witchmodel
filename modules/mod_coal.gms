@@ -1,16 +1,18 @@
 *-------------------------------------------------------------------------------
+* WITCH 6.0-ScenarioMIP - modules/mod_coal.gms
 * Coal Resources
 *-------------------------------------------------------------------------------
 
 $ifthen %phase%=='conf'
 
 * Define default resource availability levels for baseline
-$if %baseline%=='ssp1' $setglobal fossil_coal L
+*$if %baseline%=='ssp1' $setglobal fossil_coal L
+$if %baseline%=='ssp1' $setglobal fossil_coal M
 $if %baseline%=='ssp2' $setglobal fossil_coal M
 $if %baseline%=='ssp3' $setglobal fossil_coal H
 $if %baseline%=='ssp4' $setglobal fossil_coal M
 $if %baseline%=='ssp5' $setglobal fossil_coal H
-$if %baseline%=='ssp5' $setglobal nocoaltrade
+*$if %baseline%=='ssp5' $setglobal nocoaltrade
 $if %baseline%=='ssp3' $setglobal nocoaltrade
 
 *-------------------------------------------------------------------------------
@@ -30,10 +32,13 @@ $gdxin '%datapath%data_mod_coal'
 parameter trade_poly_coal(polydeg,*,n);
 $loaddc trade_poly_coal
 
-parameter trade_scale_coal(*);
-$loaddc trade_scale_coal
+parameter trade_scale_coal(*)/
+H  100 
+M  1000
+L  100
+/;
 
-parameter localpll(t,n) 'Coal/Wbio pollution O&M extra costs [T$/TWh]';
+parameter localpll(t,n) 'Coal/bio pollution O&M extra costs [T$/TWh]';
 $loaddc localpll
 
 parameter ccoal(*,*) 'Coal price function coefficients';
@@ -57,7 +62,8 @@ Q_EMI_OUT.fx('coal',t,n) = 0;
 *-------------------------------------------------------------------------------
 $elseif %phase%=='before_solve'
 
-FPRICE.l('coal',t)$(not tfix(t)) = max(valuein(2005,FPRICE.l('coal',tt)), poly((wcum('coal',t) - cexs('coal','cum0')), ccoal(polydeg,'%fossil_coal%')));
+FPRICE.l('coal',t)$(not tfix(t)) = max(valuein(2005,FPRICE.l('coal',tt)), 
+         poly((wcum('coal',t) - cexs('coal','cum0')), ccoal(polydeg,'%fossil_coal%')));
 
 * Calculate cumulative production (by means of polynomial functions)
 cum_prodpp('coal',t,n) = max(0, trade_scale_coal('%fossil_coal%') *
